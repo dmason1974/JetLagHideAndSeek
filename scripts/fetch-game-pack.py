@@ -76,7 +76,7 @@ def fetch(name, query):
     if path.exists():
         return json.loads(path.read_text())["elements"]
     body = urllib.parse.urlencode({"data": "[out:json][timeout:90];" + query}).encode()
-    for attempt in range(6):
+    for attempt in range(30):
         host = HOSTS[attempt % len(HOSTS)]
         request = urllib.request.Request(host, body, {"User-Agent": "game-pack-builder/1.0"})
         started = time.time()
@@ -91,7 +91,7 @@ def fetch(name, query):
             return data["elements"]
         except (OSError, ValueError) as error:
             print(f"{name}: {host.split('/')[2]} failed: {error}", flush=True)
-            time.sleep(5 * (attempt + 1))
+            time.sleep(min(5 * (attempt + 1), 20))
     sys.exit(f"Could not fetch {name}. Run this again to carry on.")
 
 
