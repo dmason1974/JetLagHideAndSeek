@@ -4,7 +4,11 @@ import * as turf from "@turf/turf";
 import { expect, test, vi } from "vitest";
 
 import { mapGeoJSON } from "@/lib/context";
-import { lookupBoundary, lookupLandBorder } from "@/maps/api/gamepack";
+import {
+    lookupBoundary,
+    lookupLandBorder,
+    lookupLinesAround,
+} from "@/maps/api/gamepack";
 
 test("finds the land border in the data that ships with the app", async () => {
     vi.stubGlobal("fetch", async (url: string) => {
@@ -32,4 +36,21 @@ test("finds the land border in the data that ships with the app", async () => {
         expect(nearest).toBeGreaterThan(190);
         expect(nearest).toBeLessThan(197);
     }
+});
+
+test("finds the nearest 125 mph track outside the game area", async () => {
+    const miles = async (lat: number, lng: number) => {
+        const lines = await lookupLinesAround("[highspeed=yes]", lat, lng);
+        return Math.min(
+            ...lines!.map((line) =>
+                turf.pointToLineDistance([lng, lat], turf.lineString(line), {
+                    units: "miles",
+                }),
+            ),
+        );
+    };
+
+    expect(await miles(53.9933, -1.5376)).toBeCloseTo(14.2, 0); // Harrogate
+    expect(await miles(54.0088, -1.4706)).toBeCloseTo(11.3, 0); // Knaresborough
+    expect(await miles(53.9594, -1.5335)).toBeCloseTo(14.9, 0); // Pannal
 });

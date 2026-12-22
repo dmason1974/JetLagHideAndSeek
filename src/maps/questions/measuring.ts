@@ -23,6 +23,7 @@ import {
     prettifyLocation,
     QuestionSpecificLocation,
 } from "@/maps/api";
+import { lookupLinesAround } from "@/maps/api/gamepack";
 import {
     arcBufferToPoint,
     arcDistance,
@@ -122,6 +123,24 @@ export const determineMeasuringBoundary = async (
 
     switch (question.type) {
         case "highspeed-measure-shinkansen": {
+            const nearby = await lookupLinesAround(
+                "[highspeed=yes]",
+                question.lat,
+                question.lng,
+            );
+            if (nearby) {
+                return [
+                    turf.multiLineString(
+                        relevantLines(
+                            nearby,
+                            question.lat,
+                            question.lng,
+                            mapGeoJSON.get()!,
+                        ),
+                    ),
+                ];
+            }
+
             const features = osmtogeojson(
                 await findPlacesInZone(
                     "[highspeed=yes]",

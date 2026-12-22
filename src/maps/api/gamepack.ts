@@ -103,7 +103,7 @@ const readPart = async (id: string): Promise<any[] | null> => {
 };
 
 /** Written by scripts/fetch-game-pack.py, which prints both of these values */
-const BUNDLED_VERSION = "2026-12-22";
+const BUNDLED_VERSION = "2026-12-22-fc982172";
 const BUNDLED_COVERS: Bounds = [53.9374, -1.64784, 54.04892, -1.39495];
 
 const loadBundledPack = _.once(async () => {
@@ -315,6 +315,43 @@ export const lookupAround = async (
                 );
             }),
         };
+    } catch (e) {
+        console.log(e);
+        return null;
+    }
+};
+
+/**
+ * All the lines around the game area that match a filter, whether or not they
+ * cross it. Null if there are none, or if a nearer one might be missing.
+ */
+export const lookupLinesAround = async (
+    filter: string,
+    lat: number,
+    lng: number,
+): Promise<number[][][] | null> => {
+    try {
+        const pack = await currentPack();
+        const wanted = parseFilter(filter);
+        if (!pack?.area || !wanted) return null;
+        const id = _.findKey(pack.parts, (p) => covers(p.conditions, wanted));
+        const elements = id && (await pack.read(id));
+        if (!elements) return null;
+
+        const lines: number[][][] = elements
+            .filter((x) => x.geometry && matchesTags(x.tags, wanted))
+            .map((x) => x.geometry.map((p: any) => [p.lon, p.lat]));
+        const nearest = Math.min(
+            ...lines
+                .flat()
+                .map((p) => turf.distance([lng, lat], p, { units: "miles" })),
+        );
+        // Anything nearer than that to somewhere in the area is in the pack too
+        const [west, south, east, north] = turf.bbox(pack.area);
+        return circleInBounds(south, west, nearest, pack.parts[id].bounds) &&
+            circleInBounds(north, east, nearest, pack.parts[id].bounds)
+            ? lines
+            : null;
     } catch (e) {
         console.log(e);
         return null;

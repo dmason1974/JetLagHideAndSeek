@@ -9,6 +9,7 @@ Raw responses are kept in that folder, so a run that was cut short carries on
 where it stopped. Use an empty folder for fresh data.
 """
 
+import hashlib
 import json
 import math
 import os
@@ -197,7 +198,18 @@ def main():
     )
     places("airports", [("aeroway", "aerodrome"), ("iata",)], far)
     places("cities", [("place", "city")], tight)
-    places("highspeed", [("highspeed", "yes")], tight, "geom")
+    # Track with a limit of 125 mph (about 200 km/h) or more. It's all outside the
+    # area, so the app measures to the nearest of it instead of looking inside.
+    fast = "^(12[5-9]|1[3-9][0-9]|[2-9][0-9][0-9]) mph$"
+    add(
+        "highspeed",
+        [("highspeed", "yes")],
+        near,
+        f'way["railway"="rail"]["maxspeed"~"{fast}"]({box(near)});out geom;',
+    )
+    # Not all of these have the tag that the app goes by, so set it on them all
+    for element in parts["highspeed"]["elements"]:
+        element["tags"] = {**element.get("tags", {}), "highspeed": "yes"}
     places("mcdonalds", [("brand:wikidata", "Q38076")], tight)
     places("seven11", [("brand:wikidata", "Q259340")], tight)
     for place, tag in FIRST_TAG.items():
@@ -226,8 +238,10 @@ def main():
         size = len(json.dumps(part, separators=(",", ":"), ensure_ascii=False)) // 1024
         print(f"{name}: {len(part['elements'])} elements, {size} KB")
     print(f"Total {OUTPUT.stat().st_size // 1024} KB")
+    # Browsers keep the file until this changes
+    version = f'{pack["fetched"]}-{hashlib.sha1(OUTPUT.read_bytes()).hexdigest()[:8]}'
     print("Now set these in src/maps/api/gamepack.ts:")
-    print(f'BUNDLED_VERSION = "{pack["fetched"]}", BUNDLED_COVERS = {tight}')
+    print(f'BUNDLED_VERSION = "{version}", BUNDLED_COVERS = {tight}')
 
 
 if __name__ == "__main__":
