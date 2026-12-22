@@ -58,8 +58,10 @@ import {
     geoSpatialVoronoi,
     holedMask,
     lngLatToText,
+    matchesStationSearch,
     mergeDuplicateStation,
     safeUnion,
+    unionInPairs,
 } from "@/maps/geo-utils";
 
 import { Button } from "./ui/button";
@@ -103,7 +105,6 @@ export const ZoneSidebar = () => {
     const [hidingZoneModeStationID, setHidingZoneModeStationID] =
         useState<string>("");
     const [stationSearch, setStationSearch] = useState<string>("");
-    const isStationSearchActive = stationSearch.trim().length > 0;
     const setStations = trainStations.set;
     const sidebarRef = useRef<HTMLDivElement>(null);
     const [importUrl, setImportUrl] = useState("");
@@ -988,14 +989,7 @@ export const ZoneSidebar = () => {
                                 </SidebarMenuItem>
                             )}
                             {$displayHidingZones && (
-                                <Command
-                                    key={
-                                        isStationSearchActive
-                                            ? "station-search-active"
-                                            : "station-search-idle"
-                                    }
-                                    shouldFilter={isStationSearchActive}
-                                >
+                                <Command shouldFilter={false}>
                                     <CommandInput
                                         placeholder="Search for a hiding zone..."
                                         value={stationSearch}
@@ -1007,99 +1001,111 @@ export const ZoneSidebar = () => {
                                             No hiding zones found.
                                         </CommandEmpty>
                                         <CommandGroup>
-                                            {stations.map((station) => (
-                                                <CommandItem
-                                                    key={
-                                                        station.properties
-                                                            .properties.id
-                                                    }
-                                                    data-station-id={
-                                                        station.properties
-                                                            .properties.id
-                                                    }
-                                                    className={cn(
-                                                        $disabledStations.includes(
+                                            {stations
+                                                .filter((x) =>
+                                                    matchesStationSearch(
+                                                        x.properties,
+                                                        stationSearch,
+                                                    ),
+                                                )
+                                                .map((station) => (
+                                                    <CommandItem
+                                                        key={
                                                             station.properties
-                                                                .properties.id,
-                                                        ) && "line-through",
-                                                    )}
-                                                    onSelect={async () => {
-                                                        if (!map) return;
-
-                                                        setTimeout(() => {
-                                                            if (
-                                                                buttonJustClicked
-                                                            ) {
-                                                                buttonJustClicked =
-                                                                    false;
-                                                                return;
-                                                            }
-
-                                                            if (
-                                                                $disabledStations.includes(
-                                                                    station
-                                                                        .properties
-                                                                        .properties
-                                                                        .id,
-                                                                )
-                                                            ) {
-                                                                disabledStations.set(
-                                                                    [
-                                                                        ...$disabledStations.filter(
-                                                                            (
-                                                                                x,
-                                                                            ) =>
-                                                                                x !==
-                                                                                station
-                                                                                    .properties
-                                                                                    .properties
-                                                                                    .id,
-                                                                        ),
-                                                                    ],
-                                                                );
-                                                            } else {
-                                                                disabledStations.set(
-                                                                    [
-                                                                        ...$disabledStations,
-                                                                        station
-                                                                            .properties
-                                                                            .properties
-                                                                            .id,
-                                                                    ],
-                                                                );
-                                                            }
-
-                                                            setStations([
-                                                                ...stations,
-                                                            ]);
-                                                        }, 100);
-                                                    }}
-                                                    disabled={$isLoading}
-                                                >
-                                                    {extractStationLabel(
-                                                        station.properties,
-                                                    )}
-                                                    <button
-                                                        onClick={async () => {
-                                                            if (!map) return;
-
-                                                            buttonJustClicked =
-                                                                true;
-
-                                                            setHidingZoneModeStationID(
+                                                                .properties.id
+                                                        }
+                                                        data-station-id={
+                                                            station.properties
+                                                                .properties.id
+                                                        }
+                                                        className={cn(
+                                                            $disabledStations.includes(
                                                                 station
                                                                     .properties
                                                                     .properties
                                                                     .id,
-                                                            );
+                                                            ) && "line-through",
+                                                        )}
+                                                        onSelect={async () => {
+                                                            if (!map) return;
+
+                                                            setTimeout(() => {
+                                                                if (
+                                                                    buttonJustClicked
+                                                                ) {
+                                                                    buttonJustClicked =
+                                                                        false;
+                                                                    return;
+                                                                }
+
+                                                                if (
+                                                                    $disabledStations.includes(
+                                                                        station
+                                                                            .properties
+                                                                            .properties
+                                                                            .id,
+                                                                    )
+                                                                ) {
+                                                                    disabledStations.set(
+                                                                        [
+                                                                            ...$disabledStations.filter(
+                                                                                (
+                                                                                    x,
+                                                                                ) =>
+                                                                                    x !==
+                                                                                    station
+                                                                                        .properties
+                                                                                        .properties
+                                                                                        .id,
+                                                                            ),
+                                                                        ],
+                                                                    );
+                                                                } else {
+                                                                    disabledStations.set(
+                                                                        [
+                                                                            ...$disabledStations,
+                                                                            station
+                                                                                .properties
+                                                                                .properties
+                                                                                .id,
+                                                                        ],
+                                                                    );
+                                                                }
+
+                                                                setStations([
+                                                                    ...stations,
+                                                                ]);
+                                                            }, 100);
                                                         }}
-                                                        className="bg-slate-600 p-0.5 rounded-md"
                                                         disabled={$isLoading}
                                                     >
-                                                        View
-                                                    </button>
-                                                </CommandItem>
-                                            ))}
+                                                        {extractStationLabel(
+                                                            station.properties,
+                                                        )}
+                                                        <button
+                                                            onClick={async () => {
+                                                                if (!map)
+                                                                    return;
+
+                                                                buttonJustClicked =
+                                                                    true;
+
+                                                                setHidingZoneModeStationID(
+                                                                    station
+                                                                        .properties
+                                                                        .properties
+                                                                        .id,
+                                                                );
+                                                            }}
+                                                            className="bg-slate-600 p-0.5 rounded-md"
+                                                            disabled={
+                                                                $isLoading
+                                                            }
+                                                        >
+                                                            View
+                                                        </button>
+                                                    </CommandItem>
+                                                ))}
                                         </CommandGroup>
                                     </CommandList>
                                 </Command>
@@ -1121,7 +1127,7 @@ function styleStations(
             return { type: "FeatureCollection", features: [] };
 
         case "no-overlap":
-            return safeUnion(turf.featureCollection(circles));
+            return unionInPairs(circles) ?? turf.featureCollection([]);
 
         case "stations":
             return turf.featureCollection(circles.map((c) => c.properties));

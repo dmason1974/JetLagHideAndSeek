@@ -12,6 +12,20 @@ export const extractStationLabel = (stationPlace: any) =>
     extractStationName(stationPlace) ||
     lngLatToText(stationPlace.geometry.coordinates);
 
+const simplifyText = (text: string) =>
+    text
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f'’.]/g, "");
+
+/** Whether a station's name has every word that was searched for */
+export const matchesStationSearch = (stationPlace: any, search: string) => {
+    const label = simplifyText(extractStationLabel(stationPlace));
+    return simplifyText(search)
+        .split(/\s+/)
+        .every((word) => label.includes(word));
+};
+
 export const groupObjects = (objects: any[]): any[][] => {
     const filteredObjects = objects.filter(
         (obj) =>

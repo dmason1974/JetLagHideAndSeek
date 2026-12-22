@@ -13,6 +13,7 @@ import type {
     MultiPolygon,
     Polygon,
 } from "geojson";
+import _ from "lodash";
 
 import { BLANK_GEOJSON } from "@/maps/api";
 
@@ -23,6 +24,22 @@ export const safeUnion = (input: FeatureCollection<Polygon | MultiPolygon>) => {
     const union = turf.union(input);
     if (union) return union;
     throw new Error("No features");
+};
+
+/**
+ * The same as safeUnion, but far quicker for hundreds of shapes, as merging in
+ * pairs keeps each step small. Null if there are no shapes.
+ */
+export const unionInPairs = (
+    shapes: Feature<Polygon | MultiPolygon>[],
+): Feature<Polygon | MultiPolygon> | null => {
+    let merged = shapes;
+    while (merged.length > 1) {
+        merged = _.chunk(merged, 2).map((pair) =>
+            safeUnion(turf.featureCollection(pair)),
+        );
+    }
+    return merged[0] ?? null;
 };
 
 export const holedMask = (
