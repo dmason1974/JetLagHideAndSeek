@@ -26,54 +26,74 @@ export const cacheFetch = async (
     url: string,
     loadingText?: string,
     cacheType: CacheType = CacheType.CACHE,
+    {
+        isValid = async (response: Response) => response.ok,
+        timeoutMs,
+    }: {
+        /** Only responses passing this are cached or served from the cache */
+        isValid?: (response: Response) => Promise<boolean>;
+        timeoutMs?: number;
+    } = {},
 ) => {
+    const request = () =>
+        fetch(
+            url,
+            timeoutMs
+                ? { signal: AbortSignal.timeout(timeoutMs) }
+                : undefined,
+        );
+
+    let cache: Cache;
     try {
-        const cache = await determineCache(cacheType);
+        cache = await determineCache(cacheType);
+    } catch (e) {
+        console.log(e); // Probably a caches not supported error
 
-        const cachedResponse = await cache.match(url);
-        if (cachedResponse) {
-            if (!cachedResponse.ok) {
-                await cache.delete(url);
-            } else {
-                return cachedResponse.clone();
-            }
+        return request();
+    }
+
+    const cachedResponse = await cache.match(url);
+    if (cachedResponse) {
+        if (await isValid(cachedResponse.clone())) {
+            return cachedResponse.clone();
         }
+        await cache.delete(url);
+    }
 
-        const inflightKey = `${cacheType}:${url}`;
-        const existingFetch = inFlightFetches.get(inflightKey);
-        if (existingFetch) {
-            const response = await existingFetch;
-            return response.clone();
-        }
+    const inflightKey = `${cacheType}:${url}`;
+    const existingFetch = inFlightFetches.get(inflightKey);
+    if (existingFetch) {
+        const response = await existingFetch;
+        return response.clone();
+    }
 
-        const fetchAndMaybeCache = async () => {
-            const response = await fetch(url);
-            if (response.ok) {
+    const fetchAndMaybeCache = async () => {
+        const response = await request();
+        try {
+            if (await isValid(response.clone())) {
                 await cache.put(url, response.clone());
             } else {
                 await cache.delete(url);
             }
-            return response;
-        };
-
-        const fetchPromise = fetchAndMaybeCache();
-        inFlightFetches.set(inflightKey, fetchPromise);
-
-        try {
-            const response = await (loadingText
-                ? toast.promise(fetchPromise, {
-                      pending: loadingText,
-                  })
-                : fetchPromise);
-
-            return response.clone();
-        } finally {
-            inFlightFetches.delete(inflightKey);
+        } catch (e) {
+            console.log(e); // e.g. storage quota exceeded
         }
-    } catch (e) {
-        console.log(e); // Probably a caches not supported error
+        return response;
+    };
 
-        return fetch(url);
+    const fetchPromise = fetchAndMaybeCache();
+    inFlightFetches.set(inflightKey, fetchPromise);
+
+    try {
+        const response = await (loadingText
+            ? toast.promise(fetchPromise, {
+                  pending: loadingText,
+              })
+            : fetchPromise);
+
+        return response.clone();
+    } finally {
+        inFlightFetches.delete(inflightKey);
     }
 };
 

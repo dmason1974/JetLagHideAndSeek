@@ -439,6 +439,7 @@ export const ZoneSidebar = () => {
         if ($displayHidingZones && $questionFinishedMapData) {
             initializeHidingZones().catch((error) => {
                 console.log("Error in hiding zone initialization:", error);
+                isLoading.set(false);
                 toast.error(
                     "An error occurred during hiding zone initialization",
                     { toastId: "hiding-zone-initialization-error" },
@@ -1180,6 +1181,9 @@ async function selectionProcess(
             const nearestPoints = [];
 
             while (instances.features.length === 0) {
+                if (instances.failed || radius > 600)
+                    throw new Error("No matching locations found");
+
                 instances = await findTentacleLocations(
                     {
                         lat: station.properties.geometry.coordinates[1],

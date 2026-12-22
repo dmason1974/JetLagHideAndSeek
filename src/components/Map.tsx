@@ -171,7 +171,11 @@ export const Map = ({ className }: { className?: string }) => {
 
         if ($hiderMode !== false) {
             for (const question of $questions) {
-                await hiderifyQuestion(question);
+                try {
+                    await hiderifyQuestion(question);
+                } catch (error) {
+                    console.log(error); // Leave this answer as it was
+                }
             }
 
             triggerLocalRefresh.set(Math.random()); // Refresh the question sidebar with new information but not this map

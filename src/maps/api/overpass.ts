@@ -28,13 +28,31 @@ type TentacleLocationQuery = Pick<
     "lat" | "lng" | "radius" | "unit" | "locationType"
 >;
 
+// Long enough for big queries, short enough that a dead server is given up on
+const OVERPASS_TIMEOUT_MS = 90_000;
+
+// A broken server can answer "200 OK" with an error page, or with JSON that
+// carries a runtime error. Neither is usable, so neither may be cached.
+const isUsableOverpassResponse = async (response: Response) => {
+    if (!response.ok) return false;
+    try {
+        const data = await response.json();
+        return (
+            Array.isArray(data.elements) &&
+            !data.remark?.startsWith("runtime error")
+        );
+    } catch {
+        return false;
+    }
+};
+
 export const getOverpassData = async (
     query: string,
     loadingText?: string,
     cacheType: CacheType = CacheType.CACHE,
 ) => {
     const encodedQuery = encodeURIComponent(query);
-    const allHostUrls = Object.values(OVERPASS_HOSTS);
+    const allHostUrls: string[] = Object.values(OVERPASS_HOSTS);
     const selectedHost = overpassHost.get();
     const customUrl = overpassCustomHost.get();
 
@@ -42,45 +60,54 @@ export const getOverpassData = async (
         selectedHost === "custom"
             ? customUrl || allHostUrls[0]
             : selectedHost || allHostUrls[0];
-    const fallbackBaseUrls = allHostUrls.filter((h) => h !== primaryBaseUrl);
-
+    const baseUrls = [
+        primaryBaseUrl,
+        ...allHostUrls.filter((h) => h !== primaryBaseUrl),
+    ];
     const primaryUrl = `${primaryBaseUrl}?data=${encodedQuery}`;
-    let response = await cacheFetch(primaryUrl, loadingText, cacheType);
 
-    if (!response.ok) {
-        for (const fallbackBase of fallbackBaseUrls) {
-            try {
-                const fallbackResponse = await cacheFetch(
-                    `${fallbackBase}?data=${encodedQuery}`,
-                    loadingText,
-                    cacheType,
-                );
-                if (fallbackResponse.ok) {
-                    const cache = await determineCache(cacheType);
-                    await cache.put(primaryUrl, fallbackResponse.clone());
-                    response = fallbackResponse;
-                    break;
+    let failure = "no server could be reached";
+    let remark: string | undefined;
+
+    for (const baseUrl of baseUrls) {
+        try {
+            const response = await cacheFetch(
+                `${baseUrl}?data=${encodedQuery}`,
+                loadingText,
+                cacheType,
+                {
+                    isValid: isUsableOverpassResponse,
+                    timeoutMs: OVERPASS_TIMEOUT_MS,
+                },
+            );
+
+            if (await isUsableOverpassResponse(response.clone())) {
+                if (baseUrl !== primaryBaseUrl) {
+                    try {
+                        const cache = await determineCache(cacheType);
+                        await cache.put(primaryUrl, response.clone());
+                    } catch (e) {
+                        console.log(e);
+                    }
                 }
-            } catch {
-                toast.error(
-                    `Could not load data from Overpass: ${response.status} ${response.statusText}`,
-                    { toastId: "overpass-error" },
-                );
-                return { elements: [] };
+                return await response.json();
             }
+
+            failure = `${response.status} ${response.statusText}`;
+            try {
+                remark = (await response.json()).remark ?? remark;
+            } catch {
+                failure = "the server sent an error page";
+            }
+        } catch (e) {
+            console.log(e); // Network error or timeout; try the next server
         }
     }
 
-    if (!response.ok) {
-        toast.error(
-            `Could not load data from Overpass: ${response.status} ${response.statusText}`,
-            { toastId: "overpass-error" },
-        );
-        return { elements: [] };
-    }
-
-    const data = await response.json();
-    return data;
+    toast.error(`Could not load data from Overpass: ${failure}`, {
+        toastId: "overpass-error",
+    });
+    return { elements: [], remark, failed: true };
 };
 
 export const determineGeoJSON = async (
@@ -123,7 +150,9 @@ out center;
     `;
     const data = await getOverpassData(query, text);
     const elements = data.elements;
-    const response = turf.points([]);
+    const response: ReturnType<typeof turf.points> & { failed?: boolean } =
+        turf.points([]);
+    response.failed = data.failed;
     elements.forEach((element: any) => {
         if (!element.tags["name"] && !element.tags["name:en"]) return;
         if (element.lat && element.lon) {
@@ -380,6 +409,8 @@ export const nearestToQuestion = async (
     let radius = 30;
     let instances: any = { features: [] };
     while (instances.features.length === 0) {
+        if (instances.failed || radius > 600)
+            throw new Error("No matching locations found");
         instances = await findTentacleLocations(
             {
                 lat: question.lat,
