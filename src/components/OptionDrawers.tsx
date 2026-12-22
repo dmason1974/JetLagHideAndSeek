@@ -57,6 +57,7 @@ import {
 import { OVERPASS_HOSTS } from "@/maps/api/constants";
 import { questionsSchema } from "@/maps/schema";
 
+import { GamePackSettings } from "./GamePackSettings";
 import { LatitudeLongitude } from "./LatLngPicker";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -607,6 +608,8 @@ export const OptionDrawers = ({ className }: { className?: string }) => {
                                     .
                                 </p>
                             </div>
+                            <Separator className="bg-slate-300 w-[280px]" />
+                            <GamePackSettings />
                             <Separator className="bg-slate-300 w-[280px]" />
                             <Label>Overpass API Host</Label>
                             <Select

@@ -15,6 +15,12 @@ import { safeUnion } from "@/maps/geo-utils";
 
 import { cacheFetch, determineCache } from "./cache";
 import { LOCATION_FIRST_TAG, OVERPASS_HOSTS } from "./constants";
+import {
+    lookupAround,
+    lookupBoundary,
+    lookupInZone,
+    lookupTrainLine,
+} from "./gamepack";
 import type {
     EncompassingTentacleQuestionSchema,
     HomeGameMatchingQuestions,
@@ -22,6 +28,7 @@ import type {
     QuestionSpecificLocation,
 } from "./types";
 import { CacheType } from "./types";
+import { findWard, WARD_LEVEL } from "./wards";
 
 type TentacleLocationQuery = Pick<
     EncompassingTentacleQuestionSchema,
@@ -148,7 +155,13 @@ nwr["${LOCATION_FIRST_TAG[question.locationType]}"="${question.locationType}"](a
     )}, ${question.lat}, ${question.lng});
 out center;
     `;
-    const data = await getOverpassData(query, text);
+    const data =
+        (await lookupAround(
+            `["${LOCATION_FIRST_TAG[question.locationType]}"="${question.locationType}"]`,
+            question.lat,
+            question.lng,
+            turf.convertLength(question.radius, question.unit, "miles"),
+        )) ?? (await getOverpassData(query, text));
     const elements = data.elements;
     const response: ReturnType<typeof turf.points> & { failed?: boolean } =
         turf.points([]);
@@ -186,8 +199,13 @@ out center;
 export const findAdminBoundary = async (
     latitude: number,
     longitude: number,
-    adminLevel: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+    adminLevel: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11,
 ) => {
+    if (adminLevel === WARD_LEVEL) return await findWard(latitude, longitude);
+
+    const downloaded = await lookupBoundary(latitude, longitude, adminLevel);
+    if (downloaded) return downloaded;
+
     const query = `
 [out:json];
 is_in(${latitude}, ${longitude})->.a;
@@ -211,6 +229,9 @@ export const fetchCoastline = async () => {
 
 export const trainLineNodeFinder = async (node: string): Promise<number[]> => {
     const nodeId = node.split("/")[1];
+    const downloaded = await lookupTrainLine(parseInt(nodeId));
+    if (downloaded) return downloaded;
+
     const tagQuery = `
 [out:json];
 node(${nodeId});
@@ -345,11 +366,9 @@ out ${outType};
         out ${outType};
         `;
     }
-    const data = await getOverpassData(
-        query,
-        loadingText,
-        CacheType.ZONE_CACHE,
-    );
+    const data =
+        (await lookupInZone([filter, ...alternatives], searchType)) ??
+        (await getOverpassData(query, loadingText, CacheType.ZONE_CACHE));
     const subtractedEntries = additionalMapGeoLocations
         .get()
         .filter((e) => !e.added);

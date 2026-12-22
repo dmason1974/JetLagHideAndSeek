@@ -83,6 +83,7 @@ export const MeasuringQuestionComponent = ({
                                 8: "OSM Zone 8",
                                 9: "OSM Zone 9",
                                 10: "OSM Zone 10",
+                                11: "Wards (Harrogate & Knaresborough)",
                             }}
                             value={(
                                 (data as any).cat?.adminLevel ?? 4
@@ -93,7 +94,7 @@ export const MeasuringQuestionComponent = ({
                                 }
                                 (data as any).cat.adminLevel = parseInt(
                                     value,
-                                ) as 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+                                ) as 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
                                 (data as any).cat.zoneName = undefined;
                                 questionModified();
                             }}

@@ -13,6 +13,7 @@ import {
 } from "@/lib/context";
 import {
     fetchCoastline,
+    fetchWards,
     findAdminBoundary,
     findPlacesInZone,
     findPlacesSpecificInZone,
@@ -20,6 +21,7 @@ import {
     nearestToQuestion,
     prettifyLocation,
     QuestionSpecificLocation,
+    WARD_LEVEL,
 } from "@/maps/api";
 import {
     arcBufferToPoint,
@@ -44,7 +46,7 @@ export const findAdminZoneInfo = _.memoize(
     async (
         lat: number,
         lng: number,
-        adminLevel: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+        adminLevel: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11,
     ): Promise<AdminZoneInfo | null> => {
         const boundary = await findAdminBoundary(lat, lng, adminLevel);
 
@@ -148,6 +150,14 @@ export const determineMeasuringBoundary = async (
                 (question as any).cat = { adminLevel };
             }
             (question as any).cat.zoneName = zoneInfo.name;
+
+            // Wards are small, so the hider may be next to a border that
+            // isn't part of the seeker's ward. Measure to all of them.
+            if (adminLevel === WARD_LEVEL) {
+                return (await fetchWards()).features.map((ward) =>
+                    turf.polygonToLine(ward),
+                );
+            }
 
             // Convert the polygon to its outline (the border)
             const outline = turf.polygonToLine(zoneInfo.boundary);

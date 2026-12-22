@@ -87,6 +87,7 @@ export const MatchingQuestionComponent = ({
                                 8: "OSM Zone 8",
                                 9: "OSM Zone 9",
                                 10: "OSM Zone 10",
+                                11: "Wards (Harrogate & Knaresborough)",
                             }}
                             value={data.cat.adminLevel.toString()}
                             onValueChange={(value) =>
@@ -100,7 +101,8 @@ export const MatchingQuestionComponent = ({
                                         | 7
                                         | 8
                                         | 9
-                                        | 10),
+                                        | 10
+                                        | 11),
                                 )
                             }
                             disabled={!data.drag || $isLoading}

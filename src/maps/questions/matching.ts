@@ -17,12 +17,14 @@ import {
     polyGeoJSON,
 } from "@/lib/context";
 import {
+    fetchWards,
     findAdminBoundary,
     findPlacesInZone,
     LOCATION_FIRST_TAG,
     nearestToQuestion,
     prettifyLocation,
     trainLineNodeFinder,
+    WARD_LEVEL,
 } from "@/maps/api";
 import { holedMask, modifyMapData, safeUnion } from "@/maps/geo-utils";
 import { geoSpatialVoronoi } from "@/maps/geo-utils";
@@ -182,6 +184,19 @@ export const determineMatchingBoundary = _.memoize(
                 }
 
                 const letter = englishName[0].toUpperCase();
+
+                if (question.cat.adminLevel === WARD_LEVEL) {
+                    boundary = safeUnion(
+                        turf.featureCollection(
+                            (await fetchWards()).features.filter(
+                                (ward) =>
+                                    ward.properties!.name[0].toUpperCase() ===
+                                    letter,
+                            ),
+                        ),
+                    );
+                    break;
+                }
 
                 boundary = turf.featureCollection(
                     osmtogeojson(

@@ -268,6 +268,7 @@ const zoneMatchingQuestionsSchema = baseMatchingQuestionSchema.extend({
                 z.literal(8),
                 z.literal(9),
                 z.literal(10),
+                z.literal(11), // Wards, which ship with the app
             ]),
         })
         .default(() => ({ adminLevel: 3 }) as { adminLevel: 3 }),
@@ -382,6 +383,7 @@ const ordinaryMeasuringQuestionSchema = baseMeasuringQuestionSchema.extend({
                 z.literal(8),
                 z.literal(9),
                 z.literal(10),
+                z.literal(11), // Wards, which ship with the app
             ]),
             zoneName: z.string().optional(),
         })
