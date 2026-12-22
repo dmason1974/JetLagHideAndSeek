@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection } from "geojson";
 
+import { clipToArea } from "./geo-utils/clip";
 import {
     adjustPerMatching,
     hiderifyMatching,
@@ -116,6 +117,8 @@ export async function applyQuestionsToMapGeoData(
         question: any,
     ) => void,
 ): Promise<any> {
+    const gameArea = mapGeoData;
+
     for (const question of questions) {
         if (planningModeCallback) {
             const planningPolygon = await determinePlanningPolygon(
@@ -123,7 +126,10 @@ export async function applyQuestionsToMapGeoData(
                 planningModeEnabled,
             );
             if (planningPolygon) {
-                planningModeCallback(planningPolygon, question);
+                planningModeCallback(
+                    clipToArea(planningPolygon, gameArea),
+                    question,
+                );
             }
         }
         if (planningModeEnabled && question.data.drag) {

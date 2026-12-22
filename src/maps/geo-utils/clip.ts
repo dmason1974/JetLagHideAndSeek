@@ -1,0 +1,39 @@
+import * as turf from "@turf/turf";
+
+/** The parts of an outline that fall inside the game area */
+export const clipToArea = (shape: any, area: any) => {
+    const polygons = turf.flatten(area).features as any[];
+    const edges = polygons.flatMap(
+        (p) => turf.flatten(turf.polygonToLine(p) as any).features as any[],
+    );
+    const inside = (point: any) =>
+        polygons.some((p) => turf.booleanPointInPolygon(point, p));
+
+    const lines = turf
+        .flatten(shape)
+        .features.flatMap((feature: any) =>
+            feature.geometry.type === "Polygon"
+                ? (turf.flatten(turf.polygonToLine(feature) as any)
+                      .features as any[])
+                : feature.geometry.type === "LineString"
+                  ? [feature]
+                  : [],
+        );
+
+    const kept = lines.flatMap((line: any) => {
+        // Cut the line wherever it crosses an edge, then keep what's inside
+        let pieces = [line];
+        for (const edge of edges) {
+            pieces = pieces.flatMap((piece) => {
+                const split = turf.lineSplit(piece, edge).features;
+                return split.length > 0 ? split : [piece];
+            });
+        }
+        return pieces.filter((piece: any) => {
+            const half = turf.length(piece) / 2;
+            return inside(turf.along(piece, half));
+        });
+    });
+
+    return turf.featureCollection(kept);
+};
