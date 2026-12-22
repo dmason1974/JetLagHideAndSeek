@@ -10,6 +10,7 @@ import {
     polyGeoJSON,
 } from "@/lib/context";
 
+import { BUS_STOP_FILTER, hasBusStops } from "./bus-stops";
 import { LOCATION_FIRST_TAG, OVERPASS_HOSTS } from "./constants";
 import { bundledLevels } from "./divisions";
 import {
@@ -80,6 +81,8 @@ const listDownloads = async (area: any): Promise<Download[]> => {
         "[railway=halt]",
         ...displayHidingZonesOptions.get(),
     ]);
+
+    if (await hasBusStops(area)) stationFilters.delete(BUS_STOP_FILTER);
 
     const [south, west, north, east] = tight;
     const bundled = await bundledLevels(area);

@@ -14,6 +14,7 @@ import {
 } from "@/lib/context";
 import { safeUnion } from "@/maps/geo-utils";
 
+import { BUS_STOP_FILTER, findBusStops, withoutBusStops } from "./bus-stops";
 import { cacheFetch, determineCache } from "./cache";
 import { LOCATION_FIRST_TAG, OVERPASS_HOSTS } from "./constants";
 import { findBundledBorder, findBundledDivision } from "./divisions";
@@ -260,6 +261,7 @@ export const fetchCoastline = async () => {
 
 export const trainLineNodeFinder = async (node: string): Promise<number[]> => {
     const nodeId = node.split("/")[1];
+    if (!/^\d+$/.test(nodeId)) return []; // A bus stop, not an OSM station
     const downloaded = await lookupTrainLine(parseInt(nodeId));
     if (downloaded) return downloaded;
 
@@ -327,7 +329,24 @@ export const findPlacesInZone = async (
     outType: "center" | "geom" = "center",
     alternatives: string[] = [],
     timeoutDuration: number = 0,
-) => {
+): Promise<any> => {
+    const filters = [filter, ...alternatives];
+    const busStops =
+        filters.includes(BUS_STOP_FILTER) && (await findBusStops());
+    if (busStops) {
+        const [next, ...others] = withoutBusStops(filters);
+        if (!next) return { elements: busStops };
+        const rest = await findPlacesInZone(
+            next,
+            loadingText,
+            searchType,
+            outType,
+            others,
+            timeoutDuration,
+        );
+        return { ...rest, elements: [...rest.elements, ...busStops] };
+    }
+
     let query = "";
     const $polyGeoJSON = polyGeoJSON.get();
     if ($polyGeoJSON) {
