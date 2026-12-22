@@ -31,6 +31,7 @@ import {
     holedMask,
     modifyMapData,
 } from "@/maps/geo-utils";
+import { relevantLines } from "@/maps/geo-utils/clip";
 import type {
     APILocations,
     HomeGameMeasuringQuestions,
@@ -160,7 +161,16 @@ export const determineMeasuringBoundary = async (
                 toast.error("No land border found for this division");
                 return [turf.multiPolygon([])];
             }
-            return [turf.multiLineString(lines)];
+            return [
+                turf.multiLineString(
+                    relevantLines(
+                        lines,
+                        question.lat,
+                        question.lng,
+                        mapGeoJSON.get()!,
+                    ),
+                ),
+            ];
         }
         case "coastline": {
             const coastline = turf.lineToPolygon(

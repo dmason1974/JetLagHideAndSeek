@@ -482,9 +482,8 @@ export const ZoneSidebar = () => {
                     );
                 });
             } else {
-                toast.error("Invalid hiding zone selected", {
-                    toastId: "hiding-zone-selection-error",
-                });
+                // No longer in the list, so go back to showing every zone
+                setHidingZoneModeStationID("");
             }
         } else if ($displayHidingZones) {
             const activeStations = stations.filter(
@@ -931,12 +930,15 @@ export const ZoneSidebar = () => {
                                                 x.properties.properties.id ===
                                                 hidingZoneModeStationID,
                                         );
+                                        // It can leave the list, e.g. when a
+                                        // question rules it out
+                                        if (!selected) return null;
                                         const displayName = extractStationLabel(
-                                            selected?.properties,
+                                            selected.properties,
                                         );
-                                        const id = selected?.properties
+                                        const id = selected.properties
                                             .properties.id as string;
-                                        const coords = selected?.properties
+                                        const coords = selected.properties
                                             .geometry.coordinates as [
                                             number,
                                             number,

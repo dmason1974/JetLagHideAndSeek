@@ -211,7 +211,7 @@ export const findAdminBoundary = async (
     if (bundled) return bundled;
 
     const downloaded = await lookupBoundary(latitude, longitude, adminLevel);
-    if (downloaded) return downloaded;
+    if (downloaded !== undefined) return downloaded ?? undefined;
 
     const query = `
 [out:json];

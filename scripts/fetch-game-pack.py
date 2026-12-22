@@ -56,6 +56,10 @@ STATIONS = [
     ("platform", "ferry"),
     ("aerialway", "station"),
 ]
+# How far a simplified border may stray, in degrees of latitude: about 55 m for
+# countries, whose land border is hundreds of miles away, and 11 m for the others.
+# In full detail the app takes too long to measure from them.
+TOLERANCES = {"2": 0.0005, "5": 0.0001, "8": 0.0001}
 KEEP_TAGS = {
     "name", "name:en", "network", "iata", "population", "admin_level", "type",
     "boundary", "subway", "light_rail", "public_transport", "platform",
@@ -99,8 +103,38 @@ def point(p):
     return p and {"lat": round(p["lat"], 5), "lon": round(p["lon"], 5)}
 
 
+def simplify(line, tolerance):
+    """Douglas-Peucker. Ends stay put, so that neighbouring lines still join."""
+    keep, todo = {0, len(line) - 1}, [(0, len(line) - 1)]
+    squash = math.cos(math.radians(line[0]["lat"]))
+    xy = [(p["lon"] * squash, p["lat"]) for p in line]
+    while todo:
+        first, last = todo.pop()
+        (ax, ay), (bx, by) = xy[first], xy[last]
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        worst, index = tolerance, None
+        for i in range(first + 1, last):
+            x, y = xy[i]
+            t = max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / length)) if length else 0
+            distance = math.hypot(x - ax - t * dx, y - ay - t * dy)
+            if distance > worst:
+                worst, index = distance, i
+        if index:
+            keep.add(index)
+            todo += [(first, index), (index, last)]
+    return [line[i] for i in sorted(keep)]
+
+
+def line(points, level):
+    points = [point(p) for p in points if p]
+    tolerance = TOLERANCES.get(level)
+    return simplify(points, tolerance) if tolerance and len(points) > 2 else points
+
+
 def slim(element):
     """Drops everything that the app doesn't read"""
+    level = element.get("tags", {}).get("admin_level")
     out = {"type": element["type"], "id": element["id"]}
     if "lat" in element:
         out.update(point(element))
@@ -116,7 +150,7 @@ def slim(element):
                 "type": m["type"],
                 "ref": m["ref"],
                 "role": m["role"],
-                **({"geometry": [point(p) for p in m["geometry"]]} if "geometry" in m else {}),
+                **({"geometry": line(m["geometry"], level)} if "geometry" in m else {}),
             }
             for m in element["members"]
             if m["type"] == ("way" if "admin_level" in element.get("tags", {}) else "node")

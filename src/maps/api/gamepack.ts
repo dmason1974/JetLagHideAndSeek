@@ -103,8 +103,8 @@ const readPart = async (id: string): Promise<any[] | null> => {
 };
 
 /** Written by scripts/fetch-game-pack.py, which prints both of these values */
-const BUNDLED_VERSION = "@@VERSION@@";
-const BUNDLED_COVERS: Bounds = [0, 0, 0, 0];
+const BUNDLED_VERSION = "2026-12-22";
+const BUNDLED_COVERS: Bounds = [53.9374, -1.64784, 54.04892, -1.39495];
 
 const loadBundledPack = _.once(async () => {
     const response = await cacheFetch(
@@ -327,25 +327,32 @@ export const boundaryPartId = (adminLevel: number) =>
 
 const boundaryFeatures = _.memoize(
     (elements: any[]) =>
-        // The bare ways only mark which members are at sea
+        // The bare ways only mark which members are at sea. This takes a copy, as
+        // osmtogeojson renames the members of what it's given.
         osmtogeojson({
-            elements: elements.filter((x) => x.type === "relation"),
+            elements: structuredClone(
+                elements.filter((x) => x.type === "relation"),
+            ),
         } as any).features.filter(isPolygon) as any[],
 );
 
+/**
+ * The division around a point. Null means that there is none at this level, and
+ * undefined that the pack can't tell.
+ */
 export const lookupBoundary = async (
     lat: number,
     lng: number,
     adminLevel: number,
-): Promise<any | null> => {
+): Promise<any | null | undefined> => {
     try {
         const pack = await currentPack();
         const id = boundaryPartId(adminLevel);
         const part = pack?.parts[id];
         if (!pack || !part || !circleInBounds(lat, lng, 0, part.bounds))
-            return null;
+            return undefined;
         const elements = await pack.read(id);
-        if (!elements) return null;
+        if (!elements) return undefined;
 
         return (
             boundaryFeatures(elements).find(
@@ -356,7 +363,7 @@ export const lookupBoundary = async (
         );
     } catch (e) {
         console.log(e);
-        return null;
+        return undefined;
     }
 };
 
@@ -378,6 +385,7 @@ export const lookupLandBorder = async (
 ): Promise<number[][][] | null> => {
     const boundary = await lookupBoundary(lat, lng, adminLevel);
     const pack = await currentPack();
+    if (boundary === null) return [];
     if (!boundary || !pack) return null;
     const elements = await pack.read(boundaryPartId(adminLevel));
     if (!elements) return null;
@@ -401,7 +409,7 @@ export const lookupOutline = async (osmId: string): Promise<any | null> => {
             const relation = (await pack.read(id))?.find(
                 (x) => x.type === "relation" && String(x.id) === osmId,
             );
-            if (relation) return { elements: [relation] };
+            if (relation) return { elements: [structuredClone(relation)] };
         }
     } catch (e) {
         console.log(e);
