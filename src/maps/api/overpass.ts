@@ -23,6 +23,7 @@ import {
     lookupBoundary,
     lookupInZone,
     lookupLandBorder,
+    lookupOutline,
     lookupTrainLine,
 } from "./gamepack";
 import type {
@@ -131,11 +132,13 @@ export const determineGeoJSON = async (
     };
     const osmType = osmTypeMap[osmTypeLetter];
     const query = `[out:json];${osmType}(${osmId});out geom;`;
-    const data = await getOverpassData(
-        query,
-        "Loading map data...",
-        CacheType.PERMANENT_CACHE,
-    );
+    const data =
+        (osmTypeLetter === "R" ? await lookupOutline(osmId) : null) ??
+        (await getOverpassData(
+            query,
+            "Loading map data...",
+            CacheType.PERMANENT_CACHE,
+        ));
     const geo = osmtogeojson(data);
     return {
         ...geo,

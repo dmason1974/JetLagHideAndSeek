@@ -1,6 +1,6 @@
 /**
- * The game pack is a copy of the map data for one game area, downloaded before
- * play. Lookups here answer the same questions as the Overpass queries do, and
+ * The game pack is a copy of the map data for one game area. Harrogate's ships
+ * with the app, and others can be downloaded before play. Lookups here answer the same questions as the Overpass queries do, and
  * return null whenever the pack can't answer for certain, so that the caller
  * can ask a live server instead.
  */
@@ -10,9 +10,13 @@ import osmtogeojson from "osmtogeojson";
 
 import {
     additionalMapGeoLocations,
+    mapGeoJSON,
     mapGeoLocation,
     polyGeoJSON,
 } from "@/lib/context";
+
+import { cacheFetch } from "./cache";
+import { CacheType } from "./types";
 
 const PACK_CACHE = "jlhs-game-pack";
 // Never requested; the Cache API only needs a well formed URL as a key
@@ -89,12 +93,6 @@ export const removePack = async () => {
     manifest = null;
 };
 
-/** The pack, but only if it was downloaded for the current game area */
-const currentPack = async () => {
-    const pack = await readManifest();
-    return pack && pack.areaKey === currentAreaKey() ? pack : null;
-};
-
 const readPart = async (id: string): Promise<any[] | null> => {
     if (!parts.has(id)) {
         const elements = await readJSON(`part/${id}`);
@@ -102,6 +100,65 @@ const readPart = async (id: string): Promise<any[] | null> => {
         parts.set(id, elements);
     }
     return parts.get(id)!;
+};
+
+/** Written by scripts/fetch-game-pack.py, which prints both of these values */
+const BUNDLED_VERSION = "@@VERSION@@";
+const BUNDLED_COVERS: Bounds = [0, 0, 0, 0];
+
+const loadBundledPack = _.once(async () => {
+    const response = await cacheFetch(
+        `${import.meta.env.BASE_URL}/game-pack-harrogate.json?v=${BUNDLED_VERSION}`,
+        "Loading map data...",
+        CacheType.PERMANENT_CACHE,
+    );
+    return await response.json();
+});
+
+const isCovered = (lat: number, lng: number) =>
+    circleInBounds(lat, lng, 0, BUNDLED_COVERS);
+
+/** Whether the data that ships with the app covers the current game area */
+export const isAreaBundled = () => {
+    const area = mapGeoJSON.get() ?? polyGeoJSON.get();
+    if (area) {
+        const [west, south, east, north] = turf.bbox(area);
+        return isCovered(south, west) && isCovered(north, east);
+    }
+    // The outline isn't loaded yet, so go by where the chosen places are
+    return [
+        mapGeoLocation.get(),
+        ...additionalMapGeoLocations.get().map((x) => x.location),
+    ].every((x) =>
+        isCovered(x.geometry.coordinates[0], x.geometry.coordinates[1]),
+    );
+};
+
+interface CurrentPack {
+    area: any;
+    parts: Record<string, Pick<PackPart, "conditions" | "bounds">>;
+    read: (id: string) => Promise<any[] | null>;
+}
+
+/** The pack for the current game area, if there is one */
+const currentPack = async (): Promise<CurrentPack | null> => {
+    if (isAreaBundled()) {
+        try {
+            const bundled = await loadBundledPack();
+            return {
+                area: mapGeoJSON.get() ?? polyGeoJSON.get(),
+                parts: bundled.parts,
+                read: async (id) => bundled.parts[id]?.elements ?? null,
+            };
+        } catch (e) {
+            console.log(e); // Use a download or the live servers instead
+        }
+    }
+
+    const pack = await readManifest();
+    return pack && pack.areaKey === currentAreaKey()
+        ? { area: pack.area, parts: pack.parts, read: readPart }
+        : null;
 };
 
 // Reads filters such as ["aeroway"="aerodrome"]["iata"] or [subway!=yes]
@@ -196,7 +253,7 @@ export const lookupInZone = async (
 ): Promise<{ elements: any[] } | null> => {
     try {
         const pack = await currentPack();
-        if (!pack) return null;
+        if (!pack?.area) return null;
 
         const found: any[] = [];
         for (const filter of filters) {
@@ -205,7 +262,7 @@ export const lookupInZone = async (
             const id = _.findKey(pack.parts, (p) =>
                 covers(p.conditions, wanted),
             );
-            const elements = id && (await readPart(id));
+            const elements = id && (await pack.read(id));
             if (!elements) return null;
 
             found.push(
@@ -244,7 +301,7 @@ export const lookupAround = async (
                 covers(p.conditions, wanted) &&
                 circleInBounds(lat, lng, miles, p.bounds),
         );
-        const elements = id && (await readPart(id));
+        const elements = id && (await pack.read(id));
         if (!elements) return null;
 
         return {
@@ -285,8 +342,9 @@ export const lookupBoundary = async (
         const pack = await currentPack();
         const id = boundaryPartId(adminLevel);
         const part = pack?.parts[id];
-        if (!part || !circleInBounds(lat, lng, 0, part.bounds)) return null;
-        const elements = await readPart(id);
+        if (!pack || !part || !circleInBounds(lat, lng, 0, part.bounds))
+            return null;
+        const elements = await pack.read(id);
         if (!elements) return null;
 
         return (
@@ -319,8 +377,9 @@ export const lookupLandBorder = async (
     adminLevel: number,
 ): Promise<number[][][] | null> => {
     const boundary = await lookupBoundary(lat, lng, adminLevel);
-    if (!boundary) return null;
-    const elements = await readPart(boundaryPartId(adminLevel));
+    const pack = await currentPack();
+    if (!boundary || !pack) return null;
+    const elements = await pack.read(boundaryPartId(adminLevel));
     if (!elements) return null;
 
     const relation = elements.find(
@@ -330,6 +389,24 @@ export const lookupLandBorder = async (
         elements.filter((x) => x.type === "way").map((x) => x.id),
     );
     return relation ? landLines(relation, seaWays) : null;
+};
+
+/** The outline of a place, given its OpenStreetMap relation */
+export const lookupOutline = async (osmId: string): Promise<any | null> => {
+    try {
+        const pack = await currentPack();
+        if (!pack) return null;
+        for (const [id, part] of Object.entries(pack.parts)) {
+            if (part.conditions[0].key !== "admin_level") continue;
+            const relation = (await pack.read(id))?.find(
+                (x) => x.type === "relation" && String(x.id) === osmId,
+            );
+            if (relation) return { elements: [relation] };
+        }
+    } catch (e) {
+        console.log(e);
+    }
+    return null;
 };
 
 /** Every node on the lines serving a station, as trainLineNodeFinder does */
@@ -370,11 +447,11 @@ export const lookupTrainLine = async (
         let known = false;
         for (const [id, part] of Object.entries(pack.parts)) {
             if (!part.conditions.some((c) => c.key === "railway")) continue;
-            known ||= !!(await readPart(id))?.some(
+            known ||= !!(await pack.read(id))?.some(
                 (x) => x.type === "node" && x.id === stationId,
             );
         }
-        const elements = known && (await readPart(LINES_PART_ID));
+        const elements = known && (await pack.read(LINES_PART_ID));
         return elements ? nodesOnLines(elements, stationId) : null;
     } catch (e) {
         console.log(e);

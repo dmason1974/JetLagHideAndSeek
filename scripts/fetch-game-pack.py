@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Fetches the OpenStreetMap data behind public/game-pack-harrogate.json.
+
+Run it to bring the bundled map data up to date:
+
+    python3 scripts/fetch-game-pack.py [folder for raw responses]
+
+Raw responses are kept in that folder, so a run that was cut short carries on
+where it stopped. Use an empty folder for fresh data.
+"""
+
+import json
+import math
+import os
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "node_modules/.game-pack")
+OUTPUT = ROOT / "public/game-pack-harrogate.json"
+# Set OVERPASS_HOSTS to a comma separated list to use other servers
+HOSTS = os.environ.get(
+    "OVERPASS_HOSTS",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter,"
+    "https://overpass-api.de/api/interpreter,"
+    "https://overpass.private.coffee/api/interpreter",
+).split(",")
+
+# These match the searches that the app makes
+TIGHT_MILES, NEAR_MILES, FAR_MILES = 1, 32, 95
+FIRST_TAG = {
+    "aquarium": "tourism",
+    "hospital": "amenity",
+    "peak": "natural",
+    "museum": "tourism",
+    "theme_park": "tourism",
+    "zoo": "tourism",
+    "cinema": "amenity",
+    "library": "amenity",
+    "golf_course": "leisure",
+    "consulate": "diplomatic",
+    "park": "leisure",
+}
+RARE = {"aquarium", "zoo", "theme_park", "consulate"}
+# Every hiding zone option except bus stops, which come from NaPTAN
+STATIONS = [
+    ("railway", "station"),
+    ("railway", "halt"),
+    ("railway", "stop"),
+    ("railway", "tram_stop"),
+    ("railway", "funicular"),
+    ("amenity", "ferry_terminal"),
+    ("platform", "ferry"),
+    ("aerialway", "station"),
+]
+KEEP_TAGS = {
+    "name", "name:en", "network", "iata", "population", "admin_level", "type",
+    "boundary", "subway", "light_rail", "public_transport", "platform",
+    "railway", "aeroway", "place", "highspeed", "brand:wikidata", "route",
+    *FIRST_TAG.values(), "aerialway",
+}
+
+
+def pad(bbox, miles):
+    south, west, north, east = bbox
+    d_lat = miles / 69
+    d_lng = d_lat / math.cos(math.radians(north + d_lat))
+    return [round(x, 5) for x in (south - d_lat, west - d_lng, north + d_lat, east + d_lng)]
+
+
+def fetch(name, query):
+    path = RAW / f"{name}.json"
+    if path.exists():
+        return json.loads(path.read_text())["elements"]
+    body = urllib.parse.urlencode({"data": "[out:json][timeout:90];" + query}).encode()
+    for attempt in range(6):
+        host = HOSTS[attempt % len(HOSTS)]
+        request = urllib.request.Request(host, body, {"User-Agent": "game-pack-builder/1.0"})
+        started = time.time()
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                data = json.loads(response.read())
+            if data.get("remark", "").startswith("runtime error"):
+                raise ValueError(data["remark"])
+            path.write_text(json.dumps(data))
+            print(f"{name}: {len(data['elements'])} in {time.time() - started:.0f}s", flush=True)
+            time.sleep(2)
+            return data["elements"]
+        except (OSError, ValueError) as error:
+            print(f"{name}: {host.split('/')[2]} failed: {error}", flush=True)
+            time.sleep(5 * (attempt + 1))
+    sys.exit(f"Could not fetch {name}. Run this again to carry on.")
+
+
+def point(p):
+    return p and {"lat": round(p["lat"], 5), "lon": round(p["lon"], 5)}
+
+
+def slim(element):
+    """Drops everything that the app doesn't read"""
+    out = {"type": element["type"], "id": element["id"]}
+    if "lat" in element:
+        out.update(point(element))
+    if "center" in element:
+        out["center"] = point(element["center"])
+    if "nodes" in element:
+        out["nodes"] = element["nodes"]
+    if "geometry" in element:
+        out["geometry"] = [point(p) for p in element["geometry"]]
+    if "members" in element:
+        out["members"] = [
+            {
+                "type": m["type"],
+                "ref": m["ref"],
+                "role": m["role"],
+                **({"geometry": [point(p) for p in m["geometry"]]} if "geometry" in m else {}),
+            }
+            for m in element["members"]
+            if m["type"] == ("way" if "admin_level" in element.get("tags", {}) else "node")
+        ]
+    tags = {k: v for k, v in element.get("tags", {}).items() if k in KEEP_TAGS}
+    if tags:
+        out["tags"] = tags
+    return out
+
+
+def main():
+    RAW.mkdir(parents=True, exist_ok=True)
+    wards = json.loads((ROOT / "public/wards-harrogate.geojson").read_text())
+    points = [p for f in wards["features"] for ring in f["geometry"]["coordinates"] for p in ring]
+    lngs, lats = zip(*points)
+    area = [min(lats), min(lngs), max(lats), max(lngs)]
+    tight, near, far = (pad(area, m) for m in (TIGHT_MILES, NEAR_MILES, FAR_MILES))
+    box = lambda bounds: ",".join(map(str, bounds))
+
+    parts = {}
+
+    def add(name, conditions, bounds, query):
+        parts[name] = {
+            "conditions": [
+                {"key": c[0], "op": "=", "value": c[1]} if len(c) == 2 else {"key": c[0]}
+                for c in conditions
+            ],
+            "bounds": bounds,
+            "elements": [slim(x) for x in fetch(name.replace(":", "-"), query)],
+        }
+
+    def places(name, conditions, bounds, out="center"):
+        tags = "".join(f'["{c[0]}"="{c[1]}"]' if len(c) == 2 else f'["{c[0]}"]' for c in conditions)
+        add(name, conditions, bounds, f"nwr{tags}({box(bounds)});out {out};")
+
+    for key, value in STATIONS:
+        places(f"stations-{key}-{value}", [(key, value)], tight)
+    add(
+        "train-lines",
+        [("route",)],
+        tight,
+        f'node["railway"~"^(station|halt|stop|tram_stop)$"]({box(tight)})->.s;'
+        f'(wr(bn.s);relation["route"~"^(train|subway|light_rail|tram|monorail|funicular)$"]({box(tight)}););out body;',
+    )
+    places("airports", [("aeroway", "aerodrome"), ("iata",)], far)
+    places("cities", [("place", "city")], tight)
+    places("highspeed", [("highspeed", "yes")], tight, "geom")
+    places("mcdonalds", [("brand:wikidata", "Q38076")], tight)
+    places("seven11", [("brand:wikidata", "Q259340")], tight)
+    for place, tag in FIRST_TAG.items():
+        places(f"place-{place}", [(tag, place)], far if place in RARE else near)
+
+    # Levels 4 and 6 ship separately. A division either crosses the area or
+    # surrounds all of it, hence the two searches.
+    centre = f"{(area[0] + area[2]) / 2},{(area[1] + area[3]) / 2}"
+    for level in (2, 3, 5, 7, 8, 9, 10):
+        match = f'["admin_level"="{level}"]'
+        add(
+            f"boundary-v2-{level}",
+            [("admin_level", str(level))],
+            tight,
+            f"is_in({centre})->.a;(rel{match}({box(tight)});rel(pivot.a){match};)->.b;.b out geom;"
+            '(way(r.b)["maritime"="yes"];way(r.b)["natural"="coastline"];);out ids;',
+        )
+
+    pack = {
+        "attribution": "(c) OpenStreetMap contributors, ODbL 1.0",
+        "fetched": time.strftime("%Y-%m-%d"),
+        "parts": parts,
+    }
+    OUTPUT.write_text(json.dumps(pack, separators=(",", ":"), ensure_ascii=False))
+    for name, part in parts.items():
+        size = len(json.dumps(part, separators=(",", ":"), ensure_ascii=False)) // 1024
+        print(f"{name}: {len(part['elements'])} elements, {size} KB")
+    print(f"Total {OUTPUT.stat().st_size // 1024} KB")
+    print("Now set these in src/maps/api/gamepack.ts:")
+    print(f'BUNDLED_VERSION = "{pack["fetched"]}", BUNDLED_COVERS = {tight}')
+
+
+if __name__ == "__main__":
+    main()

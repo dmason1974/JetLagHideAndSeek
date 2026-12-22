@@ -17,6 +17,7 @@ import {
     boundaryPartId,
     type Bounds,
     currentAreaKey,
+    isAreaBundled,
     LINES_PART_ID,
     type PackManifest,
     parseFilter,
@@ -182,6 +183,8 @@ const gameArea = async () => {
 };
 
 export interface PackStatus {
+    /** The data ships with the app, so there is nothing to download */
+    builtIn?: boolean;
     busy: boolean;
     message: string;
 }
@@ -203,6 +206,15 @@ const describe = async (pack: PackManifest | null) => {
 
 export const refreshPackStatus = async () => {
     if (packStatus.get().busy) return;
+    if (isAreaBundled()) {
+        packStatus.set({
+            builtIn: true,
+            busy: false,
+            message:
+                "The data for this game area is built in. Nothing to download.",
+        });
+        return;
+    }
     try {
         packStatus.set({
             busy: false,
