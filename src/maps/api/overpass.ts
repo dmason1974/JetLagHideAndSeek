@@ -427,23 +427,54 @@ export const nearestToQuestion = async (
     return turf.nearestPoint(questionPoint, instances as any);
 };
 
+const BOUNDARY_ATTEMPTS = 3;
+const BOUNDARY_RETRY_DELAY_MS = 5_000;
+
+// A failed request comes back with no features, so try a few times
+const determineBoundaryWithRetry = async (
+    location: ReturnType<typeof mapGeoLocation.get>,
+) => {
+    for (let attempt = 1; ; attempt++) {
+        const data = await determineGeoJSON(
+            location.properties.osm_id.toString(),
+            location.properties.osm_type,
+        );
+        if (data.features.length > 0 || attempt === BOUNDARY_ATTEMPTS) {
+            return data;
+        }
+        await new Promise((resolve) =>
+            setTimeout(resolve, BOUNDARY_RETRY_DELAY_MS),
+        );
+    }
+};
+
 export const determineMapBoundaries = async () => {
-    const mapGeoDatum = await Promise.all(
-        [
-            {
-                location: mapGeoLocation.get(),
-                added: true,
-                base: true,
-            },
-            ...additionalMapGeoLocations.get(),
-        ].map(async (location) => ({
-            added: location.added,
-            data: await determineGeoJSON(
-                location.location.properties.osm_id.toString(),
-                location.location.properties.osm_type,
-            ),
-        })),
-    );
+    const locations = [
+        {
+            location: mapGeoLocation.get(),
+            added: true,
+            base: true,
+        },
+        ...additionalMapGeoLocations.get(),
+    ];
+
+    // One at a time, to go easy on the free servers
+    const mapGeoDatum = [];
+    const missing: string[] = [];
+    for (const { location, added } of locations) {
+        const data = await determineBoundaryWithRetry(location);
+        if (data.features.length === 0) {
+            missing.push(location.properties.name);
+        }
+        mapGeoDatum.push({ added, data });
+    }
+
+    if (missing.length > 0) {
+        toast.error(
+            `The map is incomplete. Could not load: ${missing.join(", ")}. Reload the page to try again.`,
+            { toastId: "missing-boundaries", autoClose: false },
+        );
+    }
 
     let mapGeoData = turf.featureCollection([
         safeUnion(
