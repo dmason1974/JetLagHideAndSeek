@@ -23,7 +23,7 @@ import {
     prettifyLocation,
     QuestionSpecificLocation,
 } from "@/maps/api";
-import { lookupLinesAround } from "@/maps/api/gamepack";
+import { lookupLinesAround, lookupMountains } from "@/maps/api/gamepack";
 import {
     arcBufferToPoint,
     arcDistance,
@@ -265,14 +265,18 @@ export const determineMeasuringBoundary = async (
         case "park-full": {
             const location = question.type.split("-full")[0] as APILocations;
 
-            const data = await findPlacesInZone(
-                `[${LOCATION_FIRST_TAG[location]}=${location}]`,
-                `Finding ${prettifyLocation(location, true).toLowerCase()}...`,
-                "nwr",
-                "center",
-                [],
-                60,
-            );
+            const mountains =
+                location === "peak" ? await lookupMountains() : null;
+            const data =
+                mountains ??
+                (await findPlacesInZone(
+                    `[${LOCATION_FIRST_TAG[location]}=${location}]`,
+                    `Finding ${prettifyLocation(location, true).toLowerCase()}...`,
+                    "nwr",
+                    "center",
+                    [],
+                    60,
+                ));
 
             if (data.remark && data.remark.startsWith("runtime error")) {
                 toast.error(

@@ -8,6 +8,7 @@ import {
     lookupBoundary,
     lookupLandBorder,
     lookupLinesAround,
+    lookupMountains,
 } from "@/maps/api/gamepack";
 
 test("finds the land border in the data that ships with the app", async () => {
@@ -53,4 +54,19 @@ test("finds the nearest 125 mph track outside the game area", async () => {
     expect(await miles(53.9933, -1.5376)).toBeCloseTo(14.2, 0); // Harrogate
     expect(await miles(54.0088, -1.4706)).toBeCloseTo(11.3, 0); // Knaresborough
     expect(await miles(53.9594, -1.5335)).toBeCloseTo(14.9, 0); // Pannal
+});
+
+test("only counts mountains of 600 m or more", async () => {
+    const { elements } = (await lookupMountains())!;
+    const nearest = (lat: number, lng: number) =>
+        turf.nearestPoint(
+            [lng, lat],
+            turf.featureCollection(
+                elements.map((x) => turf.point([x.lon, x.lat], x.tags)),
+            ),
+        ).properties.name;
+
+    expect(elements.some((x) => x.tags?.name === "Harlow Hill")).toBe(false);
+    expect(nearest(53.9594, -1.5335)).toBe("Great Whernside"); // Pannal
+    expect(nearest(54.0088, -1.4706)).toBe("Little Whernside"); // Knaresborough
 });

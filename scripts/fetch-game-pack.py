@@ -45,6 +45,7 @@ FIRST_TAG = {
     "consulate": "diplomatic",
     "park": "leisure",
 }
+MOUNTAIN_METRES = 600
 RARE = {"aquarium", "zoo", "theme_park", "consulate"}
 # Every hiding zone option except bus stops, which come from NaPTAN
 STATIONS = [
@@ -98,6 +99,14 @@ def fetch(name, query):
             print(f"{name}: {host.split('/')[2]} failed: {error}", flush=True)
             time.sleep(min(5 * (attempt + 1), 20))
     sys.exit(f"Could not fetch {name}. Run this again to carry on.")
+
+
+def height(ele):
+    """Metres, or 0 if the map doesn't say"""
+    try:
+        return float(ele.replace("m", "").strip())
+    except ValueError:
+        return 0
 
 
 def point(p):
@@ -214,6 +223,14 @@ def main():
     places("seven11", [("brand:wikidata", "Q259340")], tight)
     for place, tag in FIRST_TAG.items():
         places(f"place-{place}", [(tag, place)], far if place in RARE else near)
+
+    # Every named hill is a "peak", so go by height for the mountain questions
+    heights = {
+        x["id"]: height(x.get("tags", {}).get("ele", "")) for x in fetch("place-peak", "")
+    }
+    parts["place-peak"]["elements"] = [
+        x for x in parts["place-peak"]["elements"] if heights[x["id"]] >= MOUNTAIN_METRES
+    ]
 
     # Levels 4 and 6 ship separately. A division either crosses the area or
     # surrounds all of it, hence the two searches.

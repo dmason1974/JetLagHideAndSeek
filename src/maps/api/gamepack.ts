@@ -103,7 +103,7 @@ const readPart = async (id: string): Promise<any[] | null> => {
 };
 
 /** Written by scripts/fetch-game-pack.py, which prints both of these values */
-const BUNDLED_VERSION = "2026-12-22-fc982172";
+const BUNDLED_VERSION = "2026-12-22-5810c369";
 const BUNDLED_COVERS: Bounds = [53.9374, -1.64784, 54.04892, -1.39495];
 
 const loadBundledPack = _.once(async () => {
@@ -281,6 +281,20 @@ export const lookupInZone = async (
         console.log(e); // e.g. caches not supported
         return null;
     }
+};
+
+/**
+ * The mountains (600 m or more) in and around the area that the app ships data
+ * for, or null elsewhere. That area only has hills, so looking inside it is no use.
+ */
+export const lookupMountains = async (): Promise<{
+    elements: any[];
+    remark?: string;
+} | null> => {
+    if (!isAreaBundled()) return null;
+    const pack = await currentPack();
+    const elements = await pack?.read("place-peak");
+    return elements ? { elements } : null;
 };
 
 /** The downloaded equivalent of a search within some distance of a point */
