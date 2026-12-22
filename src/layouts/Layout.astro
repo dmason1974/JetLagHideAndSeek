@@ -101,6 +101,11 @@ const { className } = Astro.props;
     </head>
     <body class:list={[className, "dark"]}>
         <slot />
-        <ToastContainer client:only />
+        {/* Clear of the buttons in the corners, which must stay clickable */}
+        <ToastContainer
+            client:only
+            position="bottom-center"
+            style={{ bottom: "90px" }}
+        />
     </body>
 </html>
