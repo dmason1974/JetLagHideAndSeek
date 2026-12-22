@@ -4,6 +4,7 @@ import {
     circleInBounds,
     covers,
     elementInArea,
+    landLines,
     matchesTags,
     nodesOnLines,
     parseFilter,
@@ -92,4 +93,24 @@ test("follows a train line from a station", () => {
     ];
     expect(nodesOnLines(elements, 1)).toEqual([1, 2, 3, 4]);
     expect(nodesOnLines(elements, 9)).toEqual([]);
+});
+
+test("leaves sea boundaries out of a border", () => {
+    const geometry = [
+        { lat: 0, lon: 0 },
+        { lat: 1, lon: 1 },
+    ];
+    const relation = {
+        members: [
+            { type: "way", ref: 1, geometry },
+            { type: "way", ref: 2, geometry },
+            { type: "node", ref: 3 },
+        ],
+    };
+    expect(landLines(relation, new Set([2]))).toEqual([
+        [
+            [0, 0],
+            [1, 1],
+        ],
+    ]);
 });

@@ -19,6 +19,7 @@ import {
     lookupAround,
     lookupBoundary,
     lookupInZone,
+    lookupLandBorder,
     lookupTrainLine,
 } from "./gamepack";
 import type {
@@ -215,6 +216,31 @@ out geom;
     const data = await getOverpassData(query, "Determining matching zone...");
     const geo = osmtogeojson(data);
     return geo.features?.[0];
+};
+
+/**
+ * The land border of the division at a point. OpenStreetMap divisions also run
+ * out to sea, which doesn't count as a border in the game.
+ */
+export const findLandBorder = async (
+    latitude: number,
+    longitude: number,
+    adminLevel: number,
+): Promise<number[][][]> => {
+    const downloaded = await lookupLandBorder(latitude, longitude, adminLevel);
+    if (downloaded) return downloaded;
+
+    const query = `
+[out:json];
+is_in(${latitude}, ${longitude})->.a;
+rel(pivot.a)["admin_level"="${adminLevel}"];
+way(r)["maritime"!="yes"]["natural"!="coastline"];
+out geom;
+    `;
+    const data = await getOverpassData(query, "Finding the border...");
+    return data.elements
+        .filter((x: any) => x.type === "way" && x.geometry)
+        .map((x: any) => x.geometry.map((p: any) => [p.lon, p.lat]));
 };
 
 export const fetchCoastline = async () => {

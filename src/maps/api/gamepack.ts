@@ -264,11 +264,16 @@ export const lookupAround = async (
     }
 };
 
-export const boundaryPartId = (adminLevel: number) => `boundary-${adminLevel}`;
+// "v2" added which ways are at sea, so earlier downloads fetch these again
+export const boundaryPartId = (adminLevel: number) =>
+    `boundary-v2-${adminLevel}`;
 
 const boundaryFeatures = _.memoize(
     (elements: any[]) =>
-        osmtogeojson({ elements } as any).features.filter(isPolygon) as any[],
+        // The bare ways only mark which members are at sea
+        osmtogeojson({
+            elements: elements.filter((x) => x.type === "relation"),
+        } as any).features.filter(isPolygon) as any[],
 );
 
 export const lookupBoundary = async (
@@ -295,6 +300,36 @@ export const lookupBoundary = async (
         console.log(e);
         return null;
     }
+};
+
+/** A boundary's lines, leaving out those at sea or along the coast */
+export const landLines = (relation: any, seaWays: Set<number>): number[][][] =>
+    (relation.members ?? [])
+        .filter(
+            (m: any) => m.type === "way" && m.geometry && !seaWays.has(m.ref),
+        )
+        .map((m: any) =>
+            m.geometry.filter(Boolean).map((x: any) => [x.lon, x.lat]),
+        )
+        .filter((line: number[][]) => line.length > 1);
+
+export const lookupLandBorder = async (
+    lat: number,
+    lng: number,
+    adminLevel: number,
+): Promise<number[][][] | null> => {
+    const boundary = await lookupBoundary(lat, lng, adminLevel);
+    if (!boundary) return null;
+    const elements = await readPart(boundaryPartId(adminLevel));
+    if (!elements) return null;
+
+    const relation = elements.find(
+        (x) => `relation/${x.id}` === boundary.id && x.type === "relation",
+    );
+    const seaWays = new Set<number>(
+        elements.filter((x) => x.type === "way").map((x) => x.id),
+    );
+    return relation ? landLines(relation, seaWays) : null;
 };
 
 /** Every node on the lines serving a station, as trainLineNodeFinder does */

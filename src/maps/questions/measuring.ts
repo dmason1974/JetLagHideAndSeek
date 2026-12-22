@@ -15,6 +15,7 @@ import {
     fetchCoastline,
     fetchWards,
     findAdminBoundary,
+    findLandBorder,
     findPlacesInZone,
     findPlacesSpecificInZone,
     LOCATION_FIRST_TAG,
@@ -159,9 +160,16 @@ export const determineMeasuringBoundary = async (
                 );
             }
 
-            // Convert the polygon to its outline (the border)
-            const outline = turf.polygonToLine(zoneInfo.boundary);
-            return [outline];
+            const lines = await findLandBorder(
+                question.lat,
+                question.lng,
+                adminLevel,
+            );
+            if (lines.length === 0) {
+                toast.error("No land border found for this division");
+                return [turf.multiPolygon([])];
+            }
+            return [turf.multiLineString(lines)];
         }
         case "coastline": {
             const coastline = turf.lineToPolygon(

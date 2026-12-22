@@ -120,7 +120,7 @@ const listDownloads = (area: any): Download[] => {
                 label: `level ${level} borders`,
                 filter: `[admin_level=${level}]`,
                 bounds: tight,
-                query: `${header}is_in(${centre})->.a;(rel${match}(${tight.join(",")});rel(pivot.a)${match};);out geom;`,
+                query: `${header}is_in(${centre})->.a;(rel${match}(${tight.join(",")});rel(pivot.a)${match};)->.b;.b out geom;(way(r.b)["maritime"="yes"];way(r.b)["natural"="coastline"];);out ids;`,
             };
         }),
     ];
