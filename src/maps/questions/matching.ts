@@ -17,15 +17,14 @@ import {
     polyGeoJSON,
 } from "@/lib/context";
 import {
-    fetchWards,
     findAdminBoundary,
     findAirports,
+    findBundledCollection,
     findPlacesInZone,
     LOCATION_FIRST_TAG,
     nearestToQuestion,
     prettifyLocation,
     trainLineNodeFinder,
-    WARD_LEVEL,
 } from "@/maps/api";
 import { holedMask, modifyMapData, safeUnion } from "@/maps/geo-utils";
 import { geoSpatialVoronoi } from "@/maps/geo-utils";
@@ -173,12 +172,17 @@ export const determineMatchingBoundary = _.memoize(
 
                 const letter = englishName[0].toUpperCase();
 
-                if (question.cat.adminLevel === WARD_LEVEL) {
+                const collection = await findBundledCollection(
+                    question.lat,
+                    question.lng,
+                    question.cat.adminLevel,
+                );
+                if (collection) {
                     boundary = safeUnion(
                         turf.featureCollection(
-                            (await fetchWards()).features.filter(
-                                (ward) =>
-                                    ward.properties!.name[0].toUpperCase() ===
+                            collection.filter(
+                                (x) =>
+                                    x.properties!.name[0].toUpperCase() ===
                                     letter,
                             ),
                         ),

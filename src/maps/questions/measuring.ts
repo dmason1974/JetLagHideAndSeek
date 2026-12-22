@@ -13,7 +13,6 @@ import {
 } from "@/lib/context";
 import {
     fetchCoastline,
-    fetchWards,
     findAdminBoundary,
     findAirports,
     findLandBorder,
@@ -23,7 +22,6 @@ import {
     nearestToQuestion,
     prettifyLocation,
     QuestionSpecificLocation,
-    WARD_LEVEL,
 } from "@/maps/api";
 import {
     arcBufferToPoint,
@@ -152,14 +150,6 @@ export const determineMeasuringBoundary = async (
                 (question as any).cat = { adminLevel };
             }
             (question as any).cat.zoneName = zoneInfo.name;
-
-            // Wards are small, so the hider may be next to a border that
-            // isn't part of the seeker's ward. Measure to all of them.
-            if (adminLevel === WARD_LEVEL) {
-                return (await fetchWards()).features.map((ward) =>
-                    turf.polygonToLine(ward),
-                );
-            }
 
             const lines = await findLandBorder(
                 question.lat,

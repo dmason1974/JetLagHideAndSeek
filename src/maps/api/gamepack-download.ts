@@ -11,6 +11,7 @@ import {
 } from "@/lib/context";
 
 import { LOCATION_FIRST_TAG, OVERPASS_HOSTS } from "./constants";
+import { bundledLevels } from "./divisions";
 import {
     boundaryPartId,
     type Bounds,
@@ -27,7 +28,6 @@ import {
     determineMapBoundaries,
     fetchCoastline,
 } from "./overpass";
-import { fetchWards } from "./wards";
 
 /**
  * How far beyond the game area to search for places, in miles. A search for the
@@ -56,7 +56,7 @@ const padBounds = (area: any, miles: number): Bounds => {
 
 const header = "[out:json][timeout:90];";
 
-const listDownloads = (area: any): Download[] => {
+const listDownloads = async (area: any): Promise<Download[]> => {
     const near = padBounds(area, NEAR_MILES);
     const far = padBounds(area, FAR_MILES);
     const tight = padBounds(area, 1);
@@ -82,6 +82,10 @@ const listDownloads = (area: any): Download[] => {
     ]);
 
     const [south, west, north, east] = tight;
+    const bundled = await bundledLevels(area);
+    const levels = [2, 3, 4, 5, 6, 7, 8, 9, 10].filter(
+        (level) => !bundled.includes(level),
+    );
     const centre = `${(south + north) / 2},${(west + east) / 2}`;
 
     return [
@@ -113,7 +117,7 @@ const listDownloads = (area: any): Download[] => {
         ),
         // Country borders (2) down to parishes (10). A boundary either crosses
         // the game area or surrounds all of it, hence the two searches.
-        ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((level): Download => {
+        ...levels.map((level): Download => {
             const match = `["admin_level"="${level}"]`;
             return {
                 id: boundaryPartId(level),
@@ -181,12 +185,14 @@ export interface PackStatus {
 
 export const packStatus = atom<PackStatus>({ busy: false, message: "" });
 
-const describe = (pack: PackManifest | null) => {
+const describe = async (pack: PackManifest | null) => {
     if (!pack) return "Nothing downloaded yet.";
     if (pack.areaKey !== currentAreaKey()) {
         return "The download is for a different game area. Download again.";
     }
-    const missing = listDownloads(pack.area).filter((x) => !pack.parts[x.id]);
+    const missing = (await listDownloads(pack.area)).filter(
+        (x) => !pack.parts[x.id],
+    );
     return missing.length === 0
         ? "Game area downloaded. Questions use the copy on this device."
         : `Incomplete. Missing: ${[...new Set(missing.map((x) => x.label))].join(", ")}. Tap Download to retry these.`;
@@ -197,7 +203,7 @@ export const refreshPackStatus = async () => {
     try {
         packStatus.set({
             busy: false,
-            message: describe(await readManifest()),
+            message: await describe(await readManifest()),
         });
     } catch {
         packStatus.set({
@@ -221,11 +227,10 @@ export const downloadGamePack = async () => {
         const areaKey = currentAreaKey();
         const area = await gameArea();
         await fetchCoastline();
-        await fetchWards();
         // Ask the browser not to clear the download when space runs low
         await navigator.storage?.persist?.();
 
-        const wanted = listDownloads(area);
+        const wanted = await listDownloads(area);
         let pack = await readManifest();
         const complete =
             pack?.areaKey === areaKey && wanted.every((x) => pack!.parts[x.id]);
@@ -258,7 +263,7 @@ export const downloadGamePack = async () => {
             }
         }
 
-        packStatus.set({ busy: false, message: describe(pack) });
+        packStatus.set({ busy: false, message: await describe(pack) });
     } catch (e) {
         console.log(e);
         packStatus.set({

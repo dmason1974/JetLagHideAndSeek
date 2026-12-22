@@ -24,6 +24,7 @@ import {
     triggerLocalRefresh,
 } from "@/lib/context";
 import { cn } from "@/lib/utils";
+import { MAIN_DIVISIONS, OTHER_DIVISIONS } from "@/maps/api/divisions";
 import {
     determineMeasuringBoundary,
     findAdminZoneInfo,
@@ -72,18 +73,10 @@ export const MeasuringQuestionComponent = ({
                 <>
                     <SidebarMenuItem className={MENU_ITEM_CLASSNAME}>
                         <Select
-                            trigger="OSM Zone"
-                            options={{
-                                2: "OSM Zone 2 (Country)",
-                                3: "OSM Zone 3 (region in Japan)",
-                                4: "OSM Zone 4 (prefecture in Japan)",
-                                5: "OSM Zone 5",
-                                6: "OSM Zone 6",
-                                7: "OSM Zone 7",
-                                8: "OSM Zone 8",
-                                9: "OSM Zone 9",
-                                10: "OSM Zone 10",
-                                11: "Wards (Harrogate & Knaresborough)",
+                            trigger="Division"
+                            options={MAIN_DIVISIONS}
+                            groups={{
+                                "Other OSM zones": OTHER_DIVISIONS,
                             }}
                             value={(
                                 (data as any).cat?.adminLevel ?? 4

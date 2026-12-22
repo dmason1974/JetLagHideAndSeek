@@ -16,6 +16,7 @@ import { safeUnion } from "@/maps/geo-utils";
 
 import { cacheFetch, determineCache } from "./cache";
 import { LOCATION_FIRST_TAG, OVERPASS_HOSTS } from "./constants";
+import { findBundledBorder, findBundledDivision } from "./divisions";
 import {
     lookupAround,
     lookupBoundary,
@@ -30,7 +31,6 @@ import type {
     QuestionSpecificLocation,
 } from "./types";
 import { CacheType } from "./types";
-import { findWard, WARD_LEVEL } from "./wards";
 
 type TentacleLocationQuery = Pick<
     EncompassingTentacleQuestionSchema,
@@ -203,7 +203,8 @@ export const findAdminBoundary = async (
     longitude: number,
     adminLevel: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11,
 ) => {
-    if (adminLevel === WARD_LEVEL) return await findWard(latitude, longitude);
+    const bundled = await findBundledDivision(latitude, longitude, adminLevel);
+    if (bundled) return bundled;
 
     const downloaded = await lookupBoundary(latitude, longitude, adminLevel);
     if (downloaded) return downloaded;
@@ -228,6 +229,9 @@ export const findLandBorder = async (
     longitude: number,
     adminLevel: number,
 ): Promise<number[][][]> => {
+    const bundled = await findBundledBorder(latitude, longitude, adminLevel);
+    if (bundled) return bundled;
+
     const downloaded = await lookupLandBorder(latitude, longitude, adminLevel);
     if (downloaded) return downloaded;
 
