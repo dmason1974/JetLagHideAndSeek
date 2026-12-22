@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 
 import {
     additionalMapGeoLocations,
+    mapGeoJSON,
     mapGeoLocation,
     overpassCustomHost,
     overpassHost,
@@ -423,6 +424,47 @@ out ${outType};
         });
     }
     return data;
+};
+
+// Only commercial airports have IATA codes
+const AIRPORT_FILTER = '["aeroway"="aerodrome"]["iata"]';
+const AIRPORT_SEARCH_MILES = [60, 150, 300];
+
+/**
+ * The airports in the game area or, as most small areas have none, those in
+ * the surrounding region.
+ */
+export const findAirports = async () => {
+    let data: any = await findPlacesInZone(
+        AIRPORT_FILTER,
+        "Finding airports...",
+    );
+
+    const area = mapGeoJSON.get();
+    if (area) {
+        const [west, south, east, north] = turf.bbox(area);
+        const lat = (south + north) / 2;
+        const lng = (west + east) / 2;
+        const reach = turf.distance([lng, lat], [west, south], {
+            units: "miles",
+        });
+
+        for (const beyond of AIRPORT_SEARCH_MILES) {
+            if (data.failed || data.elements.length > 0) break;
+            const miles = reach + beyond;
+            data =
+                (await lookupAround(AIRPORT_FILTER, lat, lng, miles)) ??
+                (await getOverpassData(
+                    `[out:json];nwr${AIRPORT_FILTER}(around:${Math.round(turf.convertLength(miles, "miles", "meters"))},${lat},${lng});out center;`,
+                    "Finding airports outside the game area...",
+                    CacheType.ZONE_CACHE,
+                ));
+        }
+    }
+
+    return _.uniqBy(data.elements as any[], (x) => x.tags.iata).map((x) =>
+        turf.point([x.center?.lon ?? x.lon, x.center?.lat ?? x.lat]),
+    );
 };
 
 export const findPlacesSpecificInZone = async (
