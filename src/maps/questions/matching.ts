@@ -1,11 +1,5 @@
 import * as turf from "@turf/turf";
-import type {
-    Feature,
-    FeatureCollection,
-    MultiPolygon,
-    Point,
-    Polygon,
-} from "geojson";
+import type { Feature, MultiPolygon, Polygon } from "geojson";
 import _ from "lodash";
 import osmtogeojson from "osmtogeojson";
 import { toast } from "react-toastify";
@@ -20,14 +14,21 @@ import {
     findAdminBoundary,
     findAirports,
     findBundledCollection,
+    findHidingZonePlaces,
     findPlacesInZone,
     LOCATION_FIRST_TAG,
     nearestToQuestion,
+    onlyRailStops,
     prettifyLocation,
     trainLineNodeFinder,
 } from "@/maps/api";
-import { lookupMountains } from "@/maps/api/gamepack";
-import { holedMask, modifyMapData, safeUnion } from "@/maps/geo-utils";
+import { lookupPlaces } from "@/maps/api/gamepack";
+import {
+    extractStationName,
+    holedMask,
+    modifyMapData,
+    safeUnion,
+} from "@/maps/geo-utils";
 import { geoSpatialVoronoi } from "@/maps/geo-utils";
 import type {
     APILocations,
@@ -69,10 +70,9 @@ export const findMatchingPlaces = async (question: MatchingQuestion) => {
         case "park-full": {
             const location = question.type.split("-full")[0] as APILocations;
 
-            const mountains =
-                location === "peak" ? await lookupMountains() : null;
+            const bundled = await lookupPlaces(location);
             const data =
-                mountains ??
+                bundled ??
                 (await findPlacesInZone(
                     `[${LOCATION_FIRST_TAG[location]}=${location}]`,
                     `Finding ${prettifyLocation(location, true).toLowerCase()}...`,
@@ -103,10 +103,13 @@ export const findMatchingPlaces = async (question: MatchingQuestion) => {
             }
 
             return data.elements.map((x: any) =>
-                turf.point([
-                    x.center ? x.center.lon : x.lon,
-                    x.center ? x.center.lat : x.lat,
-                ]),
+                turf.point(
+                    [
+                        x.center ? x.center.lon : x.lon,
+                        x.center ? x.center.lat : x.lat,
+                    ],
+                    bundled ? { name: x.tags.name } : {},
+                ),
             );
         }
     }
@@ -241,8 +244,33 @@ export const determineMatchingBoundary = _.memoize(
             case "custom-points": {
                 const data = await findMatchingPlaces(question);
 
-                const voronoi = geoSpatialVoronoi(data);
                 const point = turf.point([question.lng, question.lat]);
+
+                // One place can be in several parts, such as a park with roads
+                // through it, so those with the same name count as one
+                const name =
+                    Array.isArray(data) && data.length > 0
+                        ? turf.nearestPoint(point, turf.featureCollection(data))
+                              .properties.name
+                        : undefined;
+                if (name) {
+                    if (data.every((x: any) => x.properties.name === name)) {
+                        // It's the nearest one to everywhere
+                        boundary = turf.bboxPolygon([-20, 40, 20, 70]);
+                        break;
+                    }
+                    boundary = safeUnion(
+                        turf.featureCollection(
+                            geoSpatialVoronoi(data).features.filter(
+                                (x) =>
+                                    x.properties!.site.properties.name === name,
+                            ),
+                        ),
+                    );
+                    break;
+                }
+
+                const voronoi = geoSpatialVoronoi(data);
 
                 for (const feature of voronoi.features) {
                     if (turf.booleanPointInPolygon(point, feature)) {
@@ -335,24 +363,27 @@ export const hiderifyMatching = async (question: MatchingQuestion) => {
         ]);
         const seekerPoint = turf.point([question.lng, question.lat]);
 
-        const places = osmtogeojson(
-            await findPlacesInZone(
-                "[railway=station]",
-                "Finding train stations. This may take a while. Do not press any buttons while this is processing. Don't worry, it will be cached.",
-                "node",
-            ),
-        ) as FeatureCollection<Point>;
+        const places = await findHidingZonePlaces();
+        if (places.length === 0) return question;
 
-        const nearestHiderTrainStation = turf.nearestPoint(hiderPoint, places);
+        const nearestHiderTrainStation = turf.nearestPoint(
+            hiderPoint,
+            turf.featureCollection(places),
+        );
         const nearestSeekerTrainStation = turf.nearestPoint(
             seekerPoint,
-            places,
+            turf.featureCollection(
+                question.type === "same-train-line"
+                    ? onlyRailStops(places)
+                    : places,
+            ),
         );
 
         if (question.type === "same-train-line") {
             const nodes = await trainLineNodeFinder(
                 nearestSeekerTrainStation.properties.id,
             );
+            if (nodes.length === 0) return question;
 
             const hiderId = parseInt(
                 nearestHiderTrainStation.properties.id.split("/")[1],
@@ -365,12 +396,8 @@ export const hiderifyMatching = async (question: MatchingQuestion) => {
             }
         }
 
-        const hiderEnglishName =
-            nearestHiderTrainStation.properties["name:en"] ||
-            nearestHiderTrainStation.properties.name;
-        const seekerEnglishName =
-            nearestSeekerTrainStation.properties["name:en"] ||
-            nearestSeekerTrainStation.properties.name;
+        const hiderEnglishName = extractStationName(nearestHiderTrainStation);
+        const seekerEnglishName = extractStationName(nearestSeekerTrainStation);
 
         if (!hiderEnglishName || !seekerEnglishName) {
             return question;

@@ -46,6 +46,21 @@ FIRST_TAG = {
     "park": "leisure",
 }
 MOUNTAIN_METRES = 600
+# What the map lists isn't always what people would call one, and in the end the
+# players need to know which place a question is about
+ONLY = {
+    "zoo": "Yorkshire Wildlife Park",
+    "aquarium": "The Deep",
+    "theme_park": "Lightwater Valley",
+}
+NOT_ONE = {
+    "Vida Grange",  # A care home, not a hospital
+    "Conyngham Hall Leisure Park pitch and putt course",
+}
+# Every place in the area has one of the other kinds far closer than this
+PLACE_MILES = 8
+# It's mapped in pieces, under several names
+STRAY = {"Trinity Stray", "The Stray West Park", "The Stray (West Park Stray)"}
 RARE = {"aquarium", "zoo", "theme_park", "consulate"}
 # Every hiding zone option except bus stops, which come from NaPTAN
 STATIONS = [
@@ -107,6 +122,12 @@ def height(ele):
         return float(ele.replace("m", "").strip())
     except ValueError:
         return 0
+
+
+def inside(element, bounds):
+    at = element.get("center", element)
+    south, west, north, east = bounds
+    return south <= at["lat"] <= north and west <= at["lon"] <= east
 
 
 def point(p):
@@ -228,9 +249,43 @@ def main():
     heights = {
         x["id"]: height(x.get("tags", {}).get("ele", "")) for x in fetch("place-peak", "")
     }
-    parts["place-peak"]["elements"] = [
-        x for x in parts["place-peak"]["elements"] if heights[x["id"]] >= MOUNTAIN_METRES
+    around = pad(area, PLACE_MILES)
+    for place in FIRST_TAG:
+        part = parts[f"place-{place}"]
+        for x in part["elements"]:
+            name = x["tags"].get("name", "")
+            if name in STRAY or name.startswith("The Stray or Two Hundred Acre"):
+                x["tags"]["name"] = "The Stray"
+        part["elements"] = [
+            x
+            for x in part["elements"]
+            if x["tags"].get("name")
+            and x["tags"]["name"] not in NOT_ONE
+            and x["tags"]["name"] == ONLY.get(place, x["tags"]["name"])
+            and (place != "peak" or heights[x["id"]] >= MOUNTAIN_METRES)
+            and (place in RARE or place == "peak" or inside(x, around))
+        ]
+        if not part["elements"]:
+            sys.exit(f"No {place} left. Has it been renamed?")
+
+    # Lines list where trains stop, but not always the station itself
+    stops = [
+        x
+        for key, value in STATIONS
+        if key == "railway"
+        for x in parts[f"stations-{key}-{value}"]["elements"]
+        if x["type"] == "node" and x["tags"].get("name")
     ]
+    for line in parts["train-lines"]["elements"]:
+        if line.get("tags", {}).get("type") != "route":
+            continue
+        refs = {m["ref"] for m in line["members"]}
+        names = {x["tags"]["name"] for x in stops if x["id"] in refs}
+        line["members"] += [
+            {"type": "node", "ref": x["id"], "role": "stop"}
+            for x in stops
+            if x["tags"]["name"] in names and x["id"] not in refs
+        ]
 
     # Levels 4 and 6 ship separately. A division either crosses the area or
     # surrounds all of it, hence the two searches.

@@ -3,6 +3,7 @@ export * from "./constants";
 export * from "./divisions";
 export * from "./geo";
 export * from "./geocode";
+export * from "./hiding-zones";
 export * from "./importers";
 export * from "./overpass";
 export * from "./types";

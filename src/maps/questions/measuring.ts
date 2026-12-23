@@ -23,7 +23,11 @@ import {
     prettifyLocation,
     QuestionSpecificLocation,
 } from "@/maps/api";
-import { lookupLinesAround, lookupMountains } from "@/maps/api/gamepack";
+import {
+    lookupLinesAround,
+    lookupPlaces,
+    lookupRailStations,
+} from "@/maps/api/gamepack";
 import {
     arcBufferToPoint,
     arcDistance,
@@ -265,10 +269,9 @@ export const determineMeasuringBoundary = async (
         case "park-full": {
             const location = question.type.split("-full")[0] as APILocations;
 
-            const mountains =
-                location === "peak" ? await lookupMountains() : null;
+            const bundled = await lookupPlaces(location);
             const data =
-                mountains ??
+                bundled ??
                 (await findPlacesInZone(
                     `[${LOCATION_FIRST_TAG[location]}=${location}]`,
                     `Finding ${prettifyLocation(location, true).toLowerCase()}...`,
@@ -328,8 +331,16 @@ export const determineMeasuringBoundary = async (
         case "park":
         case "mcdonalds":
         case "seven11":
-        case "rail-measure":
             return false;
+        case "rail-measure": {
+            // Otherwise the hiding zones stand in for the train stations
+            const stations = await lookupRailStations();
+            return (
+                !!stations && [
+                    turf.multiPoint(stations.map((x) => [x.lon, x.lat])),
+                ]
+            );
+        }
     }
 };
 
@@ -412,7 +423,7 @@ export const hiderifyMeasuring = async (question: MeasuringQuestion) => {
         return question;
     }
 
-    if (question.type === "rail-measure") {
+    if (question.type === "rail-measure" && !(await lookupRailStations())) {
         const stations = trainStations.get();
 
         if (stations.length === 0) {

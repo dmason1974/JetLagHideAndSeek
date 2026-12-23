@@ -103,7 +103,7 @@ const readPart = async (id: string): Promise<any[] | null> => {
 };
 
 /** Written by scripts/fetch-game-pack.py, which prints both of these values */
-const BUNDLED_VERSION = "2026-12-22-5810c369";
+const BUNDLED_VERSION = "2026-12-23-a2470e60";
 const BUNDLED_COVERS: Bounds = [53.9374, -1.64784, 54.04892, -1.39495];
 
 const loadBundledPack = _.once(async () => {
@@ -283,19 +283,27 @@ export const lookupInZone = async (
     }
 };
 
-/**
- * The mountains (600 m or more) in and around the area that the app ships data
- * for, or null elsewhere. That area only has hills, so looking inside it is no use.
- */
-export const lookupMountains = async (): Promise<{
-    elements: any[];
-    remark?: string;
-} | null> => {
+const lookupBundled = async (id: string) => {
     if (!isAreaBundled()) return null;
     const pack = await currentPack();
-    const elements = await pack?.read("place-peak");
-    return elements ? { elements } : null;
+    return (await pack?.read(id)) ?? null;
 };
+
+/**
+ * The places of one kind that count in the area that the app ships data for, or
+ * null elsewhere. They include those around it, as the nearest can be outside.
+ * scripts/fetch-game-pack.py picks them.
+ */
+export const lookupPlaces = async (
+    location: string,
+): Promise<{ elements: any[]; remark?: string } | null> => {
+    const elements = await lookupBundled(`place-${location}`);
+    return elements && { elements };
+};
+
+/** Train stations, whatever the hiding zones are. Null outside that area. */
+export const lookupRailStations = () =>
+    lookupBundled("stations-railway-station");
 
 /** The downloaded equivalent of a search within some distance of a point */
 export const lookupAround = async (

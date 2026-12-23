@@ -8,7 +8,9 @@ import {
     lookupBoundary,
     lookupLandBorder,
     lookupLinesAround,
-    lookupMountains,
+    lookupPlaces,
+    lookupRailStations,
+    lookupTrainLine,
 } from "@/maps/api/gamepack";
 
 test("finds the land border in the data that ships with the app", async () => {
@@ -57,7 +59,7 @@ test("finds the nearest 125 mph track outside the game area", async () => {
 });
 
 test("only counts mountains of 600 m or more", async () => {
-    const { elements } = (await lookupMountains())!;
+    const { elements } = (await lookupPlaces("peak"))!;
     const nearest = (lat: number, lng: number) =>
         turf.nearestPoint(
             [lng, lat],
@@ -69,4 +71,28 @@ test("only counts mountains of 600 m or more", async () => {
     expect(elements.some((x) => x.tags?.name === "Harlow Hill")).toBe(false);
     expect(nearest(53.9594, -1.5335)).toBe("Great Whernside"); // Pannal
     expect(nearest(54.0088, -1.4706)).toBe("Little Whernside"); // Knaresborough
+});
+
+test("names the places that distant questions are about", async () => {
+    const names = async (location: string) =>
+        (await lookupPlaces(location))!.elements.map((x) => x.tags.name);
+
+    expect(await names("zoo")).toEqual(["Yorkshire Wildlife Park"]);
+    expect(await names("aquarium")).toEqual(["The Deep"]);
+    expect(await names("theme_park")).toEqual(["Lightwater Valley"]);
+    expect(await names("hospital")).not.toContain("Vida Grange");
+    expect(await names("golf_course")).toContain("Rudding Park Golf Course");
+    expect(
+        (await names("park")).filter((x) => x.includes("Two Hundred Acre")),
+    ).toEqual([]);
+});
+
+test("has every station on the Harrogate line", async () => {
+    const stations = (await lookupRailStations())!.map((x) => x.id);
+    expect(stations).toHaveLength(5);
+    for (const id of stations) {
+        expect(await lookupTrainLine(id)).toEqual(
+            expect.arrayContaining(stations),
+        );
+    }
 });

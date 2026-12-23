@@ -4,7 +4,6 @@ import type { Feature, FeatureCollection } from "geojson";
 import * as L from "leaflet";
 import _ from "lodash";
 import { SidebarCloseIcon } from "lucide-react";
-import osmtogeojson from "osmtogeojson";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 
@@ -40,17 +39,17 @@ import {
 import { cn } from "@/lib/utils";
 import {
     BLANK_GEOJSON,
-    findPlacesInZone,
+    findHidingZonePlaces,
     findPlacesSpecificInZone,
     findTentacleLocations,
     nearestToQuestion,
-    normalizeToStationFeatures,
+    onlyRailStops,
     parseCustomStationsFromText,
     QuestionSpecificLocation,
     type StationCircle,
-    type StationPlace,
     trainLineNodeFinder,
 } from "@/maps/api";
+import { lookupRailStations } from "@/maps/api/gamepack";
 import {
     arcDistance,
     extractStationLabel,
@@ -59,7 +58,6 @@ import {
     holedMask,
     lngLatToText,
     matchesStationSearch,
-    mergeDuplicateStation,
     safeUnion,
     unionInPairs,
 } from "@/maps/geo-utils";
@@ -186,82 +184,7 @@ export const ZoneSidebar = () => {
                 return;
             }
 
-            let places: StationPlace[] = [];
-
-            if (!needsDefault) {
-                // Custom only
-                places = normalizeToStationFeatures(
-                    $customStations,
-                ).features.map((f) => ({
-                    type: "Feature",
-                    geometry: f.geometry,
-                    properties: {
-                        id:
-                            f.properties?.id ||
-                            `${(f.geometry as any).coordinates[1]},${(f.geometry as any).coordinates[0]}`,
-                        name: f.properties?.name,
-                    },
-                }));
-            } else {
-                // Fetch default, optionally merge custom
-                // @ts-expect-error osmtogeojson always defines properties with an "id" string
-                places = osmtogeojson(
-                    await findPlacesInZone(
-                        $displayHidingZonesOptions[0],
-                        "Finding stations. This may take a while. Do not press any buttons while this is processing. Don't worry, it will be cached.",
-                        "nwr",
-                        "center",
-                        $displayHidingZonesOptions.slice(1),
-                    ),
-                ).features;
-
-                if (
-                    useCustomStations &&
-                    $customStations.length > 0 &&
-                    includeDefaultStations
-                ) {
-                    const customFeatures = normalizeToStationFeatures(
-                        $customStations,
-                    ).features.map(
-                        (f) =>
-                            ({
-                                type: "Feature",
-                                geometry: f.geometry,
-                                properties: {
-                                    id:
-                                        f.properties?.id ||
-                                        `${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}`,
-                                    name: f.properties?.name,
-                                },
-                            }) as StationPlace,
-                    );
-                    const seen = new Set<string>();
-                    const merged: StationPlace[] = [];
-                    const add = (feat: StationPlace) => {
-                        const id = feat.properties.id as string | undefined;
-                        const key =
-                            id && id.includes("/")
-                                ? `id:${id}`
-                                : `pt:${feat.geometry.coordinates[1]},${feat.geometry.coordinates[0]}`;
-                        if (!seen.has(key)) {
-                            seen.add(key);
-                            merged.push(feat);
-                        }
-                    };
-                    places.forEach(add);
-                    customFeatures.forEach(add);
-                    places = merged;
-                }
-            }
-
-            // merge duplicate stations if selected
-            if (mergeDuplicates) {
-                places = await mergeDuplicateStation(
-                    places,
-                    $hidingRadius,
-                    $hidingRadiusUnits,
-                );
-            }
+            const places = await findHidingZonePlaces();
 
             const unionized = safeUnion(
                 turf.simplify($questionFinishedMapData, {
@@ -303,8 +226,11 @@ export const ZoneSidebar = () => {
 
                     const nearestTrainStation = turf.nearestPoint(
                         location,
+                        // Not only those that the other questions leave
                         turf.featureCollection(
-                            circles.map((x) => x.properties),
+                            question.data.type === "same-train-line"
+                                ? onlyRailStops(places)
+                                : places,
                         ) as any,
                     );
 
@@ -1300,7 +1226,8 @@ async function selectionProcess(
         }
         if (
             question.id === "measuring" &&
-            question.data.type === "rail-measure"
+            question.data.type === "rail-measure" &&
+            !(await lookupRailStations()) // Otherwise the map has it already
         ) {
             const location = turf.point([question.data.lng, question.data.lat]);
 
