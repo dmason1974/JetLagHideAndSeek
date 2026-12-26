@@ -1,5 +1,5 @@
 import * as turf from "@turf/turf";
-import type { Feature, MultiPolygon } from "geojson";
+import type { Feature } from "geojson";
 import _ from "lodash";
 import osmtogeojson from "osmtogeojson";
 import { toast } from "react-toastify";
@@ -24,7 +24,7 @@ import {
     QuestionSpecificLocation,
 } from "@/maps/api";
 import {
-    lookupLinesAround,
+    hasNoPlaces,
     lookupPlaces,
     lookupRailStations,
 } from "@/maps/api/gamepack";
@@ -36,7 +36,7 @@ import {
     holedMask,
     modifyMapData,
 } from "@/maps/geo-utils";
-import { relevantLines } from "@/maps/geo-utils/clip";
+import { linesInArea } from "@/maps/geo-utils/clip";
 import type {
     APILocations,
     HomeGameMeasuringQuestions,
@@ -99,52 +99,11 @@ const highSpeedBase = _.memoize(
     (features) => `${JSON.stringify(features.map((x) => x.geometry))}`,
 );
 
-const bboxExtension = (
-    bBox: [number, number, number, number],
-    distance: number,
-): [number, number, number, number] => {
-    const buffered = turf.bbox(
-        turf.buffer(turf.bboxPolygon(bBox), Math.abs(distance), {
-            units: "miles",
-        })!,
-    );
-
-    const originalDeltaLat = bBox[3] - bBox[1];
-    const originalDeltaLng = bBox[2] - bBox[0];
-
-    return [
-        buffered[0] - originalDeltaLng,
-        buffered[1] - originalDeltaLat,
-        buffered[2] + originalDeltaLng,
-        buffered[3] + originalDeltaLat,
-    ];
-};
-
 export const determineMeasuringBoundary = async (
     question: MeasuringQuestion,
 ) => {
-    const bBox = turf.bbox(mapGeoJSON.get()!);
-
     switch (question.type) {
         case "highspeed-measure-shinkansen": {
-            const nearby = await lookupLinesAround(
-                "[highspeed=yes]",
-                question.lat,
-                question.lng,
-            );
-            if (nearby) {
-                return [
-                    turf.multiLineString(
-                        relevantLines(
-                            nearby,
-                            question.lat,
-                            question.lng,
-                            mapGeoJSON.get()!,
-                        ),
-                    ),
-                ];
-            }
-
             const features = osmtogeojson(
                 await findPlacesInZone(
                     "[highspeed=yes]",
@@ -154,7 +113,20 @@ export const determineMeasuringBoundary = async (
                 ),
             ).features;
 
-            return [highSpeedBase(features)];
+            const lines = linesInArea(
+                turf
+                    .flatten(turf.featureCollection(features) as any)
+                    .features.filter(
+                        (x: any) => x.geometry.type === "LineString",
+                    )
+                    .map((x: any) => x.geometry.coordinates as number[][]),
+                mapGeoJSON.get()!,
+            );
+            return (
+                lines.length > 0 && [
+                    highSpeedBase(lines.map((x) => turf.lineString(x))),
+                ]
+            );
         }
         case "admin-measure": {
             const adminLevel = (question as any).cat?.adminLevel ?? 4;
@@ -180,64 +152,24 @@ export const determineMeasuringBoundary = async (
                 question.lng,
                 adminLevel,
             );
-            if (lines.length === 0) {
-                toast.error("No land border found for this division");
-                return [turf.multiPolygon([])];
-            }
-            return [
-                turf.multiLineString(
-                    relevantLines(
-                        lines,
-                        question.lat,
-                        question.lng,
-                        mapGeoJSON.get()!,
-                    ),
-                ),
-            ];
+            const inside = linesInArea(lines, mapGeoJSON.get()!);
+            return inside.length > 0 && [turf.multiLineString(inside)];
         }
         case "coastline": {
-            const coastline = turf.lineToPolygon(
-                await fetchCoastline(),
-            ) as Feature<MultiPolygon>;
-
-            const distanceToCoastline = turf.pointToPolygonDistance(
-                turf.point([question.lng, question.lat]),
-                coastline,
-                {
-                    units: "miles",
-                    method: "geodesic",
-                },
-            );
-
-            return [
-                turf.difference(
-                    turf.featureCollection([
-                        turf.bboxPolygon(bBox),
-                        turf.buffer(
-                            turf.bboxClip(
-                                coastline,
-                                bBox
-                                    ? bboxExtension(
-                                          bBox as any,
-                                          distanceToCoastline,
-                                      )
-                                    : [-180, -90, 180, 90],
-                            ),
-                            distanceToCoastline,
-                            {
-                                units: "miles",
-                                steps: 64,
-                            },
-                        )!,
-                    ]),
-                )!,
-            ];
+            const lines = turf
+                .flatten((await fetchCoastline()) as any)
+                .features.map((x: any) => x.geometry.coordinates as number[][]);
+            const inside = linesInArea(lines, mapGeoJSON.get()!);
+            return inside.length > 0 && [turf.multiLineString(inside)];
         }
-        case "airport":
-            return [
-                turf.combine(turf.featureCollection(await findAirports()))
-                    .features[0],
-            ];
+        case "airport": {
+            const airports = await findAirports();
+            return (
+                airports.length > 0 && [
+                    turf.combine(turf.featureCollection(airports)).features[0],
+                ]
+            );
+        }
         case "city":
             return [
                 turf.combine(
@@ -300,6 +232,8 @@ export const determineMeasuringBoundary = async (
                 );
                 return [turf.multiPolygon([])];
             }
+
+            if (data.elements.length === 0) return false;
 
             return [
                 turf.combine(
@@ -403,6 +337,8 @@ export const hiderifyMeasuring = async (question: MeasuringQuestion) => {
             "park",
         ].includes(question.type)
     ) {
+        if (await hasNoPlaces(question.type)) return question;
+
         const questionNearest = await nearestToQuestion(
             question as HomeGameMeasuringQuestions,
         );
@@ -512,3 +448,17 @@ export const measuringPlanningPolygon = async (question: MeasuringQuestion) => {
         return false;
     }
 };
+
+const LINE_TYPES = [
+    "highspeed-measure-shinkansen",
+    "admin-measure",
+    "coastline",
+];
+
+/** Whether what the question measures to isn't in the game area */
+export const isMeasuringOutOfPlay = async (question: MeasuringQuestion) =>
+    LINE_TYPES.includes(question.type) ||
+    question.type === "airport" ||
+    question.type.endsWith("-full")
+        ? (await determineMeasuringBoundary(question)) === false
+        : await hasNoPlaces(question.type);

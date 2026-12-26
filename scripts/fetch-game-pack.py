@@ -31,7 +31,8 @@ HOSTS = os.environ.get(
 ).split(",")
 
 # These match the searches that the app makes
-TIGHT_MILES, NEAR_MILES, FAR_MILES = 1, 32, 95
+# Anything outside the game area doesn't count, so a small margin will do
+MARGIN_MILES = 1
 FIRST_TAG = {
     "aquarium": "tourism",
     "hospital": "amenity",
@@ -46,22 +47,13 @@ FIRST_TAG = {
     "park": "leisure",
 }
 MOUNTAIN_METRES = 600
-# What the map lists isn't always what people would call one, and in the end the
-# players need to know which place a question is about
-ONLY = {
-    "zoo": "Yorkshire Wildlife Park",
-    "aquarium": "The Deep",
-    "theme_park": "Lightwater Valley",
-}
+# The map lists these, but people wouldn't call them one
 NOT_ONE = {
     "Vida Grange",  # A care home, not a hospital
     "Conyngham Hall Leisure Park pitch and putt course",
 }
-# Every place in the area has one of the other kinds far closer than this
-PLACE_MILES = 8
 # It's mapped in pieces, under several names
 STRAY = {"Trinity Stray", "The Stray West Park", "The Stray (West Park Stray)"}
-RARE = {"aquarium", "zoo", "theme_park", "consulate"}
 # Every hiding zone option except bus stops, which come from NaPTAN
 STATIONS = [
     ("railway", "station"),
@@ -198,7 +190,7 @@ def main():
     points = [p for f in wards["features"] for ring in f["geometry"]["coordinates"] for p in ring]
     lngs, lats = zip(*points)
     area = [min(lats), min(lngs), max(lats), max(lngs)]
-    tight, near, far = (pad(area, m) for m in (TIGHT_MILES, NEAR_MILES, FAR_MILES))
+    tight = pad(area, MARGIN_MILES)
     box = lambda bounds: ",".join(map(str, bounds))
 
     parts = {}
@@ -226,30 +218,32 @@ def main():
         f'node["railway"~"^(station|halt|stop|tram_stop)$"]({box(tight)})->.s;'
         f'(wr(bn.s);relation["route"~"^(train|subway|light_rail|tram|monorail|funicular)$"]({box(tight)}););out body;',
     )
-    places("airports", [("aeroway", "aerodrome"), ("iata",)], far)
+    places("airports", [("aeroway", "aerodrome"), ("iata",)], tight)
     places("cities", [("place", "city")], tight)
-    # Track with a limit of 125 mph (about 200 km/h) or more. It's all outside the
-    # area, so the app measures to the nearest of it instead of looking inside.
+    # Track with a limit of 125 mph (about 200 km/h) or more
     fast = "^(12[5-9]|1[3-9][0-9]|[2-9][0-9][0-9]) mph$"
     add(
         "highspeed",
         [("highspeed", "yes")],
-        near,
-        f'way["railway"="rail"]["maxspeed"~"{fast}"]({box(near)});out geom;',
+        tight,
+        f'way["railway"="rail"]["maxspeed"~"{fast}"]({box(tight)});out geom;',
     )
     # Not all of these have the tag that the app goes by, so set it on them all
     for element in parts["highspeed"]["elements"]:
         element["tags"] = {**element.get("tags", {}), "highspeed": "yes"}
+    parts["highspeed"]["elements"] = [
+        x for x in parts["highspeed"]["elements"] if any(inside(p, tight) for p in x["geometry"])
+    ]
+    parts["airports"]["elements"] = [x for x in parts["airports"]["elements"] if inside(x, tight)]
     places("mcdonalds", [("brand:wikidata", "Q38076")], tight)
     places("seven11", [("brand:wikidata", "Q259340")], tight)
     for place, tag in FIRST_TAG.items():
-        places(f"place-{place}", [(tag, place)], far if place in RARE else near)
+        places(f"place-{place}", [(tag, place)], tight)
 
     # Every named hill is a "peak", so go by height for the mountain questions
     heights = {
         x["id"]: height(x.get("tags", {}).get("ele", "")) for x in fetch("place-peak", "")
     }
-    around = pad(area, PLACE_MILES)
     for place in FIRST_TAG:
         part = parts[f"place-{place}"]
         for x in part["elements"]:
@@ -261,12 +255,9 @@ def main():
             for x in part["elements"]
             if x["tags"].get("name")
             and x["tags"]["name"] not in NOT_ONE
-            and x["tags"]["name"] == ONLY.get(place, x["tags"]["name"])
             and (place != "peak" or heights[x["id"]] >= MOUNTAIN_METRES)
-            and (place in RARE or place == "peak" or inside(x, around))
+            and inside(x, tight)
         ]
-        if not part["elements"]:
-            sys.exit(f"No {place} left. Has it been renamed?")
 
     # Lines list where trains stop, but not always the station itself
     stops = [

@@ -103,7 +103,7 @@ const readPart = async (id: string): Promise<any[] | null> => {
 };
 
 /** Written by scripts/fetch-game-pack.py, which prints both of these values */
-const BUNDLED_VERSION = "2026-12-23-a2470e60";
+const BUNDLED_VERSION = "2026-12-26-373fffa6";
 const BUNDLED_COVERS: Bounds = [53.9374, -1.64784, 54.04892, -1.39495];
 
 const loadBundledPack = _.once(async () => {
@@ -290,16 +290,42 @@ const lookupBundled = async (id: string) => {
 };
 
 /**
- * The places of one kind that count in the area that the app ships data for, or
- * null elsewhere. They include those around it, as the nearest can be outside.
- * scripts/fetch-game-pack.py picks them.
+ * The places of one kind in the game area, where the app ships data for it, or
+ * null elsewhere. Those outside don't count. scripts/fetch-game-pack.py leaves
+ * out what the map mislabels.
  */
 export const lookupPlaces = async (
     location: string,
 ): Promise<{ elements: any[]; remark?: string } | null> => {
     const elements = await lookupBundled(`place-${location}`);
-    return elements && { elements };
+    const area = mapGeoJSON.get();
+    return elements && area
+        ? { elements: elements.filter((x) => elementInArea(x, area)) }
+        : null;
 };
+
+export const lookupPlacesWithin = async (
+    location: string,
+    lat: number,
+    lng: number,
+    miles: number,
+): Promise<{ elements: any[]; failed?: boolean } | null> => {
+    const places = await lookupPlaces(location);
+    return (
+        places && {
+            elements: places.elements.filter(
+                (x) =>
+                    turf.distance([lng, lat], positionOf(x)!, {
+                        units: "miles",
+                    }) <= miles,
+            ),
+        }
+    );
+};
+
+/** Whether the game area has no places of a kind. False if that isn't known. */
+export const hasNoPlaces = async (location: string) =>
+    (await lookupPlaces(location))?.elements.length === 0;
 
 /** Train stations, whatever the hiding zones are. Null outside that area. */
 export const lookupRailStations = () =>
@@ -337,43 +363,6 @@ export const lookupAround = async (
                 );
             }),
         };
-    } catch (e) {
-        console.log(e);
-        return null;
-    }
-};
-
-/**
- * All the lines around the game area that match a filter, whether or not they
- * cross it. Null if there are none, or if a nearer one might be missing.
- */
-export const lookupLinesAround = async (
-    filter: string,
-    lat: number,
-    lng: number,
-): Promise<number[][][] | null> => {
-    try {
-        const pack = await currentPack();
-        const wanted = parseFilter(filter);
-        if (!pack?.area || !wanted) return null;
-        const id = _.findKey(pack.parts, (p) => covers(p.conditions, wanted));
-        const elements = id && (await pack.read(id));
-        if (!elements) return null;
-
-        const lines: number[][][] = elements
-            .filter((x) => x.geometry && matchesTags(x.tags, wanted))
-            .map((x) => x.geometry.map((p: any) => [p.lon, p.lat]));
-        const nearest = Math.min(
-            ...lines
-                .flat()
-                .map((p) => turf.distance([lng, lat], p, { units: "miles" })),
-        );
-        // Anything nearer than that to somewhere in the area is in the pack too
-        const [west, south, east, north] = turf.bbox(pack.area);
-        return circleInBounds(south, west, nearest, pack.parts[id].bounds) &&
-            circleInBounds(north, east, nearest, pack.parts[id].bounds)
-            ? lines
-            : null;
     } catch (e) {
         console.log(e);
         return null;

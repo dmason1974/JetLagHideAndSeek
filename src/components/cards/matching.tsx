@@ -4,6 +4,7 @@ import { toast } from "react-toastify";
 
 import CustomInitDialog from "@/components/CustomInitDialog";
 import { LatitudeLongitude } from "@/components/LatLngPicker";
+import { OutOfPlayNotice, useOutOfPlay } from "@/components/OutOfPlay";
 import PresetsDialog from "@/components/PresetsDialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -28,6 +29,7 @@ import { MAIN_DIVISIONS, OTHER_DIVISIONS } from "@/maps/api/divisions";
 import {
     determineMatchingBoundary,
     findMatchingPlaces,
+    isMatchingOutOfPlay,
 } from "@/maps/questions/matching";
 import {
     determineUnionizedStrings,
@@ -50,6 +52,7 @@ export const MatchingQuestionComponent = ({
     className?: string;
 }) => {
     useStore(triggerLocalRefresh);
+    const outOfPlay = useOutOfPlay(data, isMatchingOutOfPlay);
     const $hiderMode = useStore(hiderMode);
     const $questions = useStore(questions);
     const $displayHidingZones = useStore(displayHidingZones);
@@ -381,79 +384,90 @@ export const MatchingQuestionComponent = ({
                     disabled={!data.drag || $isLoading}
                 />
             )}
-            <div
-                className={cn(
-                    "flex gap-2 items-center p-2",
-                    data.type === "same-length-station" && "flex-col",
-                )}
-            >
-                <Label
+            {outOfPlay ? (
+                <OutOfPlayNotice />
+            ) : (
+                <div
                     className={cn(
-                        "font-semibold text-lg",
-                        $isLoading && "text-muted-foreground",
-                        data.type === "same-length-station" && "text-center",
+                        "flex gap-2 items-center p-2",
+                        data.type === "same-length-station" && "flex-col",
                     )}
                 >
-                    Result
-                </Label>
-                {data.type === "same-length-station" ? (
-                    <ToggleGroup
-                        className="grow"
-                        type="single"
-                        value={
-                            data.lengthComparison
-                                ? data.lengthComparison
-                                : data.same === true
-                                  ? "same"
-                                  : data.same === false
-                                    ? "different"
-                                    : "same"
-                        }
-                        onValueChange={(
-                            value: "shorter" | "same" | "longer" | "different",
-                        ) => {
-                            if (value === "shorter" || value === "longer") {
-                                questionModified(
-                                    (data.lengthComparison = value),
-                                );
-                            } else if (value === "same") {
-                                questionModified(
-                                    (data.lengthComparison = "same"),
-                                );
-                                questionModified((data.same = true));
-                            } else if (value === "different") {
-                                questionModified((data.same = false));
-                            }
-                        }}
-                        disabled={!!$hiderMode || !data.drag || $isLoading}
+                    <Label
+                        className={cn(
+                            "font-semibold text-lg",
+                            $isLoading && "text-muted-foreground",
+                            data.type === "same-length-station" &&
+                                "text-center",
+                        )}
                     >
-                        <ToggleGroupItem value="shorter">
-                            Shorter
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="same">Same</ToggleGroupItem>
-                        <ToggleGroupItem value="longer">Longer</ToggleGroupItem>
-                    </ToggleGroup>
-                ) : (
-                    <ToggleGroup
-                        className="grow"
-                        type="single"
-                        value={data.same ? "same" : "different"}
-                        onValueChange={(value) => {
-                            if (value === "same") {
-                                questionModified((data.same = true));
-                            } else if (value === "different") {
-                                questionModified((data.same = false));
+                        Result
+                    </Label>
+                    {data.type === "same-length-station" ? (
+                        <ToggleGroup
+                            className="grow"
+                            type="single"
+                            value={
+                                data.lengthComparison
+                                    ? data.lengthComparison
+                                    : data.same === true
+                                      ? "same"
+                                      : data.same === false
+                                        ? "different"
+                                        : "same"
                             }
-                        }}
-                        disabled={!!$hiderMode || !data.drag || $isLoading}
-                    >
-                        <ToggleGroupItem value="different">
-                            Different
-                        </ToggleGroupItem>
-                        <ToggleGroupItem value="same">Same</ToggleGroupItem>
-                    </ToggleGroup>
-                )}
-            </div>
+                            onValueChange={(
+                                value:
+                                    | "shorter"
+                                    | "same"
+                                    | "longer"
+                                    | "different",
+                            ) => {
+                                if (value === "shorter" || value === "longer") {
+                                    questionModified(
+                                        (data.lengthComparison = value),
+                                    );
+                                } else if (value === "same") {
+                                    questionModified(
+                                        (data.lengthComparison = "same"),
+                                    );
+                                    questionModified((data.same = true));
+                                } else if (value === "different") {
+                                    questionModified((data.same = false));
+                                }
+                            }}
+                            disabled={!!$hiderMode || !data.drag || $isLoading}
+                        >
+                            <ToggleGroupItem value="shorter">
+                                Shorter
+                            </ToggleGroupItem>
+                            <ToggleGroupItem value="same">Same</ToggleGroupItem>
+                            <ToggleGroupItem value="longer">
+                                Longer
+                            </ToggleGroupItem>
+                        </ToggleGroup>
+                    ) : (
+                        <ToggleGroup
+                            className="grow"
+                            type="single"
+                            value={data.same ? "same" : "different"}
+                            onValueChange={(value) => {
+                                if (value === "same") {
+                                    questionModified((data.same = true));
+                                } else if (value === "different") {
+                                    questionModified((data.same = false));
+                                }
+                            }}
+                            disabled={!!$hiderMode || !data.drag || $isLoading}
+                        >
+                            <ToggleGroupItem value="different">
+                                Different
+                            </ToggleGroupItem>
+                            <ToggleGroupItem value="same">Same</ToggleGroupItem>
+                        </ToggleGroup>
+                    )}
+                </div>
+            )}
         </QuestionCard>
     );
 };

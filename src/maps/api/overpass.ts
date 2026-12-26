@@ -6,7 +6,6 @@ import { toast } from "react-toastify";
 
 import {
     additionalMapGeoLocations,
-    mapGeoJSON,
     mapGeoLocation,
     overpassCustomHost,
     overpassHost,
@@ -24,6 +23,7 @@ import {
     lookupInZone,
     lookupLandBorder,
     lookupOutline,
+    lookupPlacesWithin,
     lookupTrainLine,
 } from "./gamepack";
 import type {
@@ -161,13 +161,21 @@ nwr["${LOCATION_FIRST_TAG[question.locationType]}"="${question.locationType}"](a
     )}, ${question.lat}, ${question.lng});
 out center;
     `;
+    const miles = turf.convertLength(question.radius, question.unit, "miles");
     const data =
+        (await lookupPlacesWithin(
+            question.locationType,
+            question.lat,
+            question.lng,
+            miles,
+        )) ??
         (await lookupAround(
             `["${LOCATION_FIRST_TAG[question.locationType]}"="${question.locationType}"]`,
             question.lat,
             question.lng,
-            turf.convertLength(question.radius, question.unit, "miles"),
-        )) ?? (await getOverpassData(query, text));
+            miles,
+        )) ??
+        (await getOverpassData(query, text));
     const elements = data.elements;
     const response: ReturnType<typeof turf.points> & { failed?: boolean } =
         turf.points([]);
@@ -454,39 +462,10 @@ out ${outType};
 
 // Only commercial airports have IATA codes
 const AIRPORT_FILTER = '["aeroway"="aerodrome"]["iata"]';
-const AIRPORT_SEARCH_MILES = [60, 150, 300];
 
-/**
- * The airports in the game area or, as most small areas have none, those in
- * the surrounding region.
- */
+/** The airports in the game area. Those outside don't count. */
 export const findAirports = async () => {
-    let data: any = await findPlacesInZone(
-        AIRPORT_FILTER,
-        "Finding airports...",
-    );
-
-    const area = mapGeoJSON.get();
-    if (area) {
-        const [west, south, east, north] = turf.bbox(area);
-        const lat = (south + north) / 2;
-        const lng = (west + east) / 2;
-        const reach = turf.distance([lng, lat], [west, south], {
-            units: "miles",
-        });
-
-        for (const beyond of AIRPORT_SEARCH_MILES) {
-            if (data.failed || data.elements.length > 0) break;
-            const miles = reach + beyond;
-            data =
-                (await lookupAround(AIRPORT_FILTER, lat, lng, miles)) ??
-                (await getOverpassData(
-                    `[out:json];nwr${AIRPORT_FILTER}(around:${Math.round(turf.convertLength(miles, "miles", "meters"))},${lat},${lng});out center;`,
-                    "Finding airports outside the game area...",
-                    CacheType.ZONE_CACHE,
-                ));
-        }
-    }
+    const data = await findPlacesInZone(AIRPORT_FILTER, "Finding airports...");
 
     return _.uniqBy(data.elements as any[], (x) => x.tags.iata).map((x) =>
         turf.point([x.center?.lon ?? x.lon, x.center?.lat ?? x.lat]),

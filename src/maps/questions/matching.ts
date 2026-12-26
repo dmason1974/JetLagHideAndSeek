@@ -22,7 +22,7 @@ import {
     prettifyLocation,
     trainLineNodeFinder,
 } from "@/maps/api";
-import { lookupPlaces } from "@/maps/api/gamepack";
+import { hasNoPlaces, lookupPlaces } from "@/maps/api/gamepack";
 import {
     extractStationName,
     holedMask,
@@ -243,6 +243,7 @@ export const determineMatchingBoundary = _.memoize(
             case "park-full":
             case "custom-points": {
                 const data = await findMatchingPlaces(question);
+                if (Array.isArray(data) && data.length === 0) return false;
 
                 const point = turf.point([question.lng, question.lat]);
 
@@ -333,6 +334,8 @@ export const hiderifyMatching = async (question: MatchingQuestion) => {
             "park",
         ].includes(question.type)
     ) {
+        if (await hasNoPlaces(question.type)) return question;
+
         const questionNearest = await nearestToQuestion(
             question as HomeGameMatchingQuestions,
         );
@@ -467,3 +470,9 @@ export const matchingPlanningPolygon = async (question: MatchingQuestion) => {
         return false;
     }
 };
+
+/** Whether the game area has none of what the question is about */
+export const isMatchingOutOfPlay = async (question: MatchingQuestion) =>
+    question.type === "airport" || question.type.endsWith("-full")
+        ? (await findMatchingPlaces(question)).length === 0
+        : await hasNoPlaces(question.type);

@@ -49,7 +49,7 @@ import {
     type StationCircle,
     trainLineNodeFinder,
 } from "@/maps/api";
-import { lookupRailStations } from "@/maps/api/gamepack";
+import { hasNoPlaces, lookupRailStations } from "@/maps/api/gamepack";
 import {
     arcDistance,
     extractStationLabel,
@@ -1106,6 +1106,8 @@ async function selectionProcess(
                 question.data.type === "consulate" ||
                 question.data.type === "park")
         ) {
+            if (await hasNoPlaces(question.data.type)) continue;
+
             const nearestQuestion = await nearestToQuestion(question.data);
 
             let radius = 30;
